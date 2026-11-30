@@ -25,7 +25,11 @@ func personReconciler(t *testing.T, objs ...client.Object) (*PersonReconciler, c
 			return []string{obj.(*crmv1alpha1.OnboardingInvitation).Spec.PersonRef.Name}
 		}).
 		Build()
-	return &PersonReconciler{Client: c, APIReader: c}, c
+	r := &PersonReconciler{Client: c, APIReader: c}
+	if err := r.registerFinalizers(); err != nil {
+		t.Fatal(err)
+	}
+	return r, c
 }
 
 func reconcilePerson(t *testing.T, r *PersonReconciler, name string) {
@@ -45,15 +49,15 @@ func TestPersonGetsTheFinalizer(t *testing.T) {
 	if err := c.Get(context.Background(), types.NamespacedName{Name: "jane"}, got); err != nil {
 		t.Fatal(err)
 	}
-	if !controllerutil.ContainsFinalizer(got, PersonInvitationsFinalizer) {
-		t.Errorf("finalizers = %v, want %s", got.Finalizers, PersonInvitationsFinalizer)
+	if !controllerutil.ContainsFinalizer(got, crmv1alpha1.PersonInvitationsFinalizer) {
+		t.Errorf("finalizers = %v, want %s", got.Finalizers, crmv1alpha1.PersonInvitationsFinalizer)
 	}
 }
 
 func TestDeletingAPersonDeletesTheirInvitations(t *testing.T) {
 	deleted := metav1.NewTime(now)
 	jane := &crmv1alpha1.Person{ObjectMeta: metav1.ObjectMeta{
-		Name: "jane", DeletionTimestamp: &deleted, Finalizers: []string{PersonInvitationsFinalizer},
+		Name: "jane", DeletionTimestamp: &deleted, Finalizers: []string{crmv1alpha1.PersonInvitationsFinalizer},
 	}}
 	janes := invitation("acme-onboarding-jane", "acme-onboarding", crmv1alpha1.InvitationPhaseRedeemed, time.Hour)
 	bobs := invitation("acme-onboarding-bob", "acme-onboarding", crmv1alpha1.InvitationPhaseSent, time.Minute)

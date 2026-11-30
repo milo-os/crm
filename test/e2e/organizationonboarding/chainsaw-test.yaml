@@ -82,6 +82,8 @@ spec:
               (contains($stderr, 'Unsupported value')): true
         - create:
             file: resources/person.yaml
+        - assert:
+            file: assertions/gavin-belson-has-finalizer.yaml
         - create:
             file: resources/invitation.yaml
         - create:
