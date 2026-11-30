@@ -4,11 +4,13 @@ package crm
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
@@ -62,8 +64,8 @@ func TestSendingEmailsTheRecipientOnce(t *testing.T) {
 	if email.Spec.Recipient.EmailAddress != "jane@acme.example" {
 		t.Errorf("recipient = %+v, want the invitation's recipientEmail", email.Spec.Recipient)
 	}
-	if email.Labels[onboardingLabel] != o.Name || email.Labels[invitationLabel] != i.Name {
-		t.Errorf("labels = %v", email.Labels)
+	if email.Annotations[onboardingAnnotation] != o.Name || email.Annotations[invitationAnnotation] != i.Name {
+		t.Errorf("annotations = %v", email.Annotations)
 	}
 	want := map[string]string{
 		"RecipientName":           "Jane",
@@ -146,5 +148,63 @@ func TestBouncedEmailIsMirroredOntoTheInvitation(t *testing.T) {
 	// A bounce doesn't end the invitation: it still works until it expires.
 	if got.Status.Phase != crmv1alpha1.InvitationPhaseSent {
 		t.Errorf("phase = %q, want Sent", got.Status.Phase)
+	}
+}
+
+// TestLongNamesAreSentAndTracked checks an onboarding and invitation whose
+// names are longer than a label value may be (63 characters): the Email
+// keeps them in annotations, which have no such limit, and its delivery
+// still reaches the invitation.
+func TestLongNamesAreSentAndTracked(t *testing.T) {
+	ctx := context.Background()
+	long := strings.Repeat("a", 70)
+	o := onboarding(long+"-onboarding", "")
+	i := invitation(long+"-onboarding-"+long+"-jane", o.Name, "", time.Minute)
+	r, c := reconciler(t, o, i)
+
+	reconcileOnboarding(t, r, o.Name)
+
+	emails := listEmails(t, c)
+	if len(emails) != 1 {
+		t.Fatalf("expected exactly one Email, got %d", len(emails))
+	}
+	email := emails[0]
+	for key, value := range email.Labels {
+		if errs := validation.IsValidLabelValue(value); len(errs) > 0 {
+			t.Errorf("label %s would be rejected by the API server: %v", key, errs)
+		}
+	}
+	if email.Annotations[onboardingAnnotation] != o.Name || email.Annotations[invitationAnnotation] != i.Name {
+		t.Errorf("annotations = %v, want the full names", email.Annotations)
+	}
+
+	// A change to the Email reconciles its onboarding.
+	requests := onboardingOfEmail(ctx, &email)
+	if len(requests) != 1 || requests[0].Name != o.Name {
+		t.Fatalf("the Email maps to %v, want onboarding %s", requests, o.Name)
+	}
+
+	// Its delivery reaches the invitation.
+	apimeta.SetStatusCondition(&email.Status.Conditions, metav1.Condition{
+		Type: notificationv1alpha1.EmailDeliveredCondition, Status: metav1.ConditionTrue,
+		Reason: notificationv1alpha1.EmailDeliveredReason, Message: "Updated Email status from webhook event: email.delivered",
+	})
+	// The test client has no status subresource for Emails; a plain update
+	// writes the status.
+	if err := c.Update(ctx, &email); err != nil {
+		t.Fatal(err)
+	}
+	reconcileOnboarding(t, r, requests[0].Name)
+
+	cond := apimeta.FindStatusCondition(getInvitation(t, c, i.Name).Status.Conditions, ConditionDelivered)
+	if cond == nil || cond.Status != metav1.ConditionTrue {
+		t.Errorf("Delivered condition = %+v, want True", cond)
+	}
+}
+
+func TestOtherEmailsMapToNothing(t *testing.T) {
+	other := &notificationv1alpha1.Email{ObjectMeta: metav1.ObjectMeta{Name: "welcome", Namespace: emailNamespace}}
+	if requests := onboardingOfEmail(context.Background(), other); len(requests) != 0 {
+		t.Errorf("an Email CRM didn't send maps to %v", requests)
 	}
 }

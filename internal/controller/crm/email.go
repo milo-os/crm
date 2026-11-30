@@ -46,9 +46,9 @@ func (r *OnboardingReconciler) ensureEmail(ctx context.Context, onboarding *crmv
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      key.Name,
 			Namespace: key.Namespace,
-			Labels: map[string]string{
-				onboardingLabel: onboarding.Name,
-				invitationLabel: invitation.Name,
+			Annotations: map[string]string{
+				onboardingAnnotation: onboarding.Name,
+				invitationAnnotation: invitation.Name,
 			},
 		},
 		Spec: notificationv1alpha1.EmailSpec{

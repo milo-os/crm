@@ -1,9 +1,9 @@
-# CRM names Emails after the invitation's UID, so this matches by label.
+# CRM names Emails after the invitation's UID, so this matches by annotation.
 apiVersion: notification.miloapis.com/v1alpha1
 kind: Email
 metadata:
   namespace: milo-system
-  labels:
+  annotations:
     crm.miloapis.com/onboarding: eklow-onboarding
     crm.miloapis.com/invitation: eklow-onboarding-dinesh-1
 spec:

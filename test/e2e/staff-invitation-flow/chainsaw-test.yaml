@@ -19,9 +19,11 @@ spec:
         # Emails aren't owned by their invitation, so a failed earlier run
         # leaves them behind; the resend step counts them.
         - script:
-            content: >-
-              kubectl delete emails -n milo-system
-              -l 'crm.miloapis.com/onboarding in (eklow-onboarding,eklow-onboarding-2)'
+            content: |
+              for o in eklow-onboarding eklow-onboarding-2; do
+                names=$(./emails.sh onboarding $o)
+                [ -z "$names" ] || kubectl delete emails -n milo-system $names
+              done
             check:
               ($error == null): true
         - create:
@@ -46,7 +48,7 @@ spec:
         - script:
             content: >-
               kubectl patch -n milo-system
-              $(kubectl get emails -n milo-system -l crm.miloapis.com/invitation=eklow-onboarding-dinesh-1 -o name)
+              email/$(./emails.sh invitation eklow-onboarding-dinesh-1)
               --subresource=status --type=merge
               -p '{"status":{"conditions":[{"type":"Delivered","status":"True","reason":"Delivered","message":"Delivered by the provider.","lastTransitionTime":"2026-01-01T00:00:00Z"}]}}'
             check:
@@ -92,7 +94,7 @@ spec:
             file: assertions/submission-dinesh-2-seeded.yaml
         - script:
             content: >-
-              kubectl get emails -n milo-system -l crm.miloapis.com/onboarding=eklow-onboarding --no-headers | wc -l | tr -d '[:space:]'
+              ./emails.sh onboarding eklow-onboarding | wc -l | tr -d '[:space:]'
             check:
               ($error == null): true
               ($stdout == '2'): true
@@ -202,7 +204,7 @@ spec:
                   (contains($error, 'the onboarding is cancelled')): true
       cleanup:
         - script:
-            content: kubectl delete emails -n milo-system -l crm.miloapis.com/onboarding=eklow-onboarding
+            content: 'names=$(./emails.sh onboarding eklow-onboarding); [ -z "$names" ] || kubectl delete emails -n milo-system $names'
 
     - name: deleting-a-person
       description: |
@@ -230,4 +232,4 @@ spec:
             file: assertions/laurie-exists.yaml
       cleanup:
         - script:
-            content: kubectl delete emails -n milo-system -l crm.miloapis.com/onboarding=eklow-onboarding-2
+            content: 'names=$(./emails.sh onboarding eklow-onboarding-2); [ -z "$names" ] || kubectl delete emails -n milo-system $names'
