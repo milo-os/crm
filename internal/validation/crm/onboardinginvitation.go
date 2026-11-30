@@ -5,6 +5,7 @@ package crm
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -18,7 +19,8 @@ import (
 // ValidateOnboardingInvitationCreate rejects an invitation whose onboarding
 // or Person doesn't exist, whose onboarding is cancelled, submitted, or
 // complete, whose Person doesn't work for the onboarding's
-// Company, whose recipientEmail isn't the Person's email, that is owned by
+// Company or couldn't clean the invitation up (see personKeepsInvitations),
+// whose recipientEmail isn't the Person's email, that is owned by
 // anything but its onboarding, or whose recorded inviter isn't the User who
 // asked to create it. The spec can't be changed afterwards, so it is only
 // checked here; the Person's email may change later, and the invitation keeps
@@ -45,6 +47,9 @@ func ValidateOnboardingInvitationCreate(ctx context.Context, c client.Reader, in
 	path := spec.Child("personRef")
 	person, personErrs := getPerson(ctx, c, path, invitation.Spec.PersonRef)
 	allErrs = append(allErrs, personErrs...)
+	if len(personErrs) == 0 {
+		allErrs = append(allErrs, personKeepsInvitations(path.Child("name"), person)...)
+	}
 
 	if len(personErrs) == 0 && !sameEmail(invitation.Spec.RecipientEmail, person.Spec.Email) {
 		allErrs = append(allErrs, field.Invalid(spec.Child("recipientEmail"), invitation.Spec.RecipientEmail,
@@ -55,6 +60,21 @@ func ValidateOnboardingInvitationCreate(ctx context.Context, c client.Reader, in
 		allErrs = append(allErrs, personOfCompany(path.Child("name"), person, onboarding.Spec.CompanyRef.Name, "onboarding")...)
 	}
 	return allErrs
+}
+
+// personKeepsInvitations rejects a Person who couldn't clean up a new
+// invitation, so it could outlive them: one being deleted, whose invitations
+// CRM may already have deleted, or one CRM's Person controller hasn't given
+// its finalizer yet, such as a Person created a moment ago.
+func personKeepsInvitations(path *field.Path, person *crmv1alpha1.Person) field.ErrorList {
+	switch {
+	case !person.DeletionTimestamp.IsZero():
+		return field.ErrorList{field.Invalid(path, person.Name, "the Person is being deleted")}
+	case !slices.Contains(person.Finalizers, crmv1alpha1.PersonInvitationsFinalizer):
+		return field.ErrorList{field.Invalid(path, person.Name, fmt.Sprintf(
+			"the Person doesn't have the %s finalizer yet; CRM adds it shortly, so try again", crmv1alpha1.PersonInvitationsFinalizer))}
+	}
+	return nil
 }
 
 // ValidateOnboardingInvitationUpdate rejects changing the owner references,

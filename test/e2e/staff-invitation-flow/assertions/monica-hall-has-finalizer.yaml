@@ -1,0 +1,8 @@
+# CRM's Person controller added its finalizer; invitations for this Person
+# are only accepted once it has.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Person
+metadata:
+  name: monica-hall
+  finalizers:
+    - crm.miloapis.com/invitations

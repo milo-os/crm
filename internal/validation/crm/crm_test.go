@@ -105,9 +105,11 @@ func linkedCompany(name string, organizations ...string) *crmv1alpha1.Company {
 	return co
 }
 
+// person is a Person as CRM's Person controller leaves it, with its
+// finalizer.
 func person(name, company string) *crmv1alpha1.Person {
 	return &crmv1alpha1.Person{
-		ObjectMeta: metav1.ObjectMeta{Name: name},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Finalizers: []string{crmv1alpha1.PersonInvitationsFinalizer}},
 		Spec: crmv1alpha1.PersonSpec{
 			GivenName: name, Email: name + "@example.com",
 			CompanyRef: crmv1alpha1.CompanyReference{Name: company},
@@ -281,7 +283,14 @@ func TestValidateOrganizationOnboardingUpdate(t *testing.T) {
 
 func TestValidateOnboardingInvitationCreate(t *testing.T) {
 	ctx := context.Background()
-	c := records(t)
+	// unseen was created a moment ago: CRM's Person controller hasn't given
+	// them the finalizer yet. leaving is being deleted.
+	unseen := person("unseen", "acme")
+	unseen.Finalizers = nil
+	leaving := person("leaving", "acme")
+	deleted := metav1.Now()
+	leaving.DeletionTimestamp = &deleted
+	c := fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(recordObjects()...).WithObjects(unseen, leaving).Build()
 
 	tests := []struct {
 		name       string
@@ -300,6 +309,10 @@ func TestValidateOnboardingInvitationCreate(t *testing.T) {
 		{name: "recipientEmail matches the Person's email ignoring case", invitation: withRecipient(invitation("acme-onboarding", "jane"), "JANE@example.com")},
 		{name: "recipientEmail isn't the Person's email", invitation: withRecipient(invitation("acme-onboarding", "jane"), "someone@example.com"),
 			want: []string{`spec.recipientEmail: Invalid value: "someone@example.com": must be the Person's email, jane@example.com`}},
+		{name: "Person CRM hasn't given the finalizer yet", invitation: invitation("acme-onboarding", "unseen"),
+			want: []string{`spec.personRef.name: Invalid value: "unseen": the Person doesn't have the crm.miloapis.com/invitations finalizer yet`}},
+		{name: "Person being deleted", invitation: invitation("acme-onboarding", "leaving"),
+			want: []string{`spec.personRef.name: Invalid value: "leaving": the Person is being deleted`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

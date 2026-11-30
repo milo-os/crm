@@ -1,0 +1,9 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Person
+metadata:
+  name: laurie-bream
+spec:
+  givenName: Laurie
+  email: laurie@eklow.example
+  companyRef:
+    name: eklow-labs
