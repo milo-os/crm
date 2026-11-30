@@ -8,10 +8,10 @@ spec:
   personRef:
     name: richard-hendricks
   recipientEmail: richard@piedpiper.example
+  inviterRef:
+    name: e2e-invitation-owner
 status:
   phase: Redeemed
   expiresAt: "2026-12-01T00:00:00Z"
-  inviterRef:
-    name: e2e-invitation-owner
   redeemedUserRef:
     name: e2e-invitation-owner

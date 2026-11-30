@@ -1,0 +1,24 @@
+apiVersion: iam.miloapis.com/v1alpha1
+kind: ProtectedResource
+metadata:
+  name: crm.miloapis.com-onboardingsubmission
+spec:
+  serviceRef:
+    name: "crm.miloapis.com"
+  kind: OnboardingSubmission
+  plural: onboardingsubmissions
+  singular: onboardingsubmission
+  permissions:
+    - list
+    - get
+    - create
+    - update
+    - patch
+    - delete
+    - watch
+  subresources:
+    - name: status
+      permissions:
+        - get
+        - update
+        - patch

@@ -1,0 +1,21 @@
+# Jane's submission for the acme-onboarding. CRM creates it when it sends her
+# invitation, named after the invitation: the details Jane completes go in
+# spec, seeded from the onboarding, and the terms staff agreed (the Company,
+# currency, payment arrangement, and agreement reference) go in status, which
+# only CRM writes. Jane corrects the details and submits, accepting both. Staff
+# can read it but not change it.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingSubmission
+metadata:
+  name: acme-onboarding-jane
+spec:
+  onboardingRef:
+    name: acme-onboarding
+  invitationRef:
+    name: acme-onboarding-jane
+  organizationDetails:
+    displayName: Acme
+  billing:
+    contactInfo:
+      name: Jane Smith
+      email: jane@acme.example

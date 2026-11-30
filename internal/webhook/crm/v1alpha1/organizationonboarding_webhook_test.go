@@ -17,7 +17,7 @@ func sentOnboarding() (*crmv1alpha1.OrganizationOnboarding, *crmv1alpha1.Organiz
 		Spec: crmv1alpha1.OrganizationOnboardingSpec{
 			CompanyRef:     crmv1alpha1.CompanyReference{Name: "acme"},
 			OpportunityRef: crmv1alpha1.OpportunityReference{Name: "acme-sale"},
-			Billing:        crmv1alpha1.OnboardingBilling{Currency: crmv1alpha1.BillingCurrencyUSD},
+			Billing:        crmv1alpha1.OnboardingBilling{OnboardingBillingTerms: crmv1alpha1.OnboardingBillingTerms{Currency: crmv1alpha1.BillingCurrencyUSD}},
 		},
 		Status: crmv1alpha1.OrganizationOnboardingStatus{Phase: crmv1alpha1.OnboardingPhaseInvited},
 	}

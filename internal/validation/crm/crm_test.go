@@ -62,7 +62,12 @@ func billingAccount(organization, name string) *billingv1alpha1.BillingAccount {
 // (unverified).
 func records(t *testing.T) client.Reader {
 	t.Helper()
-	return fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(
+	return fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(recordObjects()...).Build()
+}
+
+// recordObjects are the records every validation test starts from.
+func recordObjects() []client.Object {
+	return []client.Object{
 		linkedCompany("acme", "acme"), linkedCompany("globex", "globex"),
 		person("jane", "acme"), person("hank", "globex"),
 		opportunity("acme-sale", "acme"),
@@ -74,7 +79,7 @@ func records(t *testing.T) client.Reader {
 		user(staffUser, "alice@datum.example", iamv1alpha1.EmailVerificationStateVerified),
 		user("jane-user", "Jane@Example.com", iamv1alpha1.EmailVerificationStateVerified),
 		user("hank-user", "hank@example.com", iamv1alpha1.EmailVerificationStateUnverified),
-	).Build()
+	}
 }
 
 // failingReader fails every read, as when the API server can't be reached.
@@ -131,7 +136,7 @@ func onboarding(name, company, opportunity string, phase crmv1alpha1.OnboardingP
 		Spec: crmv1alpha1.OrganizationOnboardingSpec{
 			CompanyRef:     crmv1alpha1.CompanyReference{Name: company},
 			OpportunityRef: crmv1alpha1.OpportunityReference{Name: opportunity},
-			Billing:        crmv1alpha1.OnboardingBilling{Currency: crmv1alpha1.BillingCurrencyUSD},
+			Billing:        crmv1alpha1.OnboardingBilling{OnboardingBillingTerms: crmv1alpha1.OnboardingBillingTerms{Currency: crmv1alpha1.BillingCurrencyUSD}},
 		},
 		Status: crmv1alpha1.OrganizationOnboardingStatus{Phase: phase},
 	}
@@ -298,7 +303,69 @@ func TestValidateOnboardingInvitationCreate(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertErrors(t, ValidateOnboardingInvitationCreate(ctx, c, tt.invitation), tt.want...)
+			assertErrors(t, ValidateOnboardingInvitationCreate(ctx, c, tt.invitation, ""), tt.want...)
+		})
+	}
+
+	inviter := func(name string) *crmv1alpha1.OnboardingInvitation {
+		i := invitation("acme-onboarding", "jane")
+		if name != "" {
+			i.Spec.InviterRef = &crmv1alpha1.UserReference{Name: name}
+		}
+		return i
+	}
+	inviterTests := []struct {
+		name       string
+		invitation *crmv1alpha1.OnboardingInvitation
+		requester  string
+		want       []string
+	}{
+		{name: "the requester is recorded as the inviter", invitation: inviter(staffUser), requester: staffUser},
+		{name: "a request without a User records no inviter", invitation: inviter(""), requester: ""},
+		{name: "an inviter other than the requester", invitation: inviter("jane-user"), requester: staffUser,
+			want: []string{`spec.inviterRef: Forbidden: must be the requesting User "` + staffUser + `"`}},
+		{name: "no inviter recorded for a User's request", invitation: inviter(""), requester: staffUser,
+			want: []string{"spec.inviterRef: Forbidden"}},
+		{name: "an inviter on a request without a User", invitation: inviter(staffUser), requester: "",
+			want: []string{"spec.inviterRef: Forbidden: is recorded from the requesting User; this request has none"}},
+		{name: "a requester who isn't a User", invitation: inviter("999"), requester: "999",
+			want: []string{`spec.inviterRef.name: Invalid value: "999": User not found`}},
+	}
+	finished := func(phase crmv1alpha1.OnboardingPhase, cancelled bool) client.Reader {
+		o := onboarding("acme-onboarding", "acme", "acme-sale", phase)
+		o.Spec.Cancelled = cancelled
+		objs := []client.Object{o}
+		for _, obj := range recordObjects() {
+			if obj.GetName() != "acme-onboarding" {
+				objs = append(objs, obj)
+			}
+		}
+		return fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(objs...).Build()
+	}
+	finishedTests := []struct {
+		name   string
+		reader client.Reader
+		want   []string
+	}{
+		{name: "an onboarding in progress can be sent again", reader: finished(crmv1alpha1.OnboardingPhaseInProgress, false)},
+		{name: "a cancelled onboarding", reader: finished(crmv1alpha1.OnboardingPhaseCancelled, true),
+			want: []string{`spec.onboardingRef.name: Invalid value: "acme-onboarding": the onboarding is cancelled`}},
+		{name: "an onboarding staff just cancelled", reader: finished(crmv1alpha1.OnboardingPhaseInvited, true),
+			want: []string{"the onboarding is cancelled"}},
+		{name: "a submitted onboarding", reader: finished(crmv1alpha1.OnboardingPhaseCompleting, false),
+			want: []string{"the onboarding is Completing; it can't be sent again"}},
+		{name: "a complete onboarding", reader: finished(crmv1alpha1.OnboardingPhaseComplete, false),
+			want: []string{"the onboarding is Complete"}},
+	}
+	for _, tt := range finishedTests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertErrors(t, ValidateOnboardingInvitationCreate(ctx, tt.reader, invitation("acme-onboarding", "jane"), ""), tt.want...)
+		})
+	}
+
+	for _, tt := range inviterTests {
+		t.Run(tt.name, func(t *testing.T) {
+			assertErrors(t, ValidateOnboardingInvitationCreate(ctx, c, tt.invitation, tt.requester), tt.want...)
 		})
 	}
 }
@@ -454,11 +521,8 @@ func TestValidateOnboardingStatus(t *testing.T) {
 func TestValidateOnboardingInvitationUpdate(t *testing.T) {
 	ctx := context.Background()
 	c := records(t)
-	with := func(inviter, redeemer string) *crmv1alpha1.OnboardingInvitation {
+	with := func(redeemer string) *crmv1alpha1.OnboardingInvitation {
 		i := invitation("acme-onboarding", "jane")
-		if inviter != "" {
-			i.Status.InviterRef = &crmv1alpha1.UserReference{Name: inviter}
-		}
 		if redeemer != "" {
 			i.Status.RedeemedUserRef = &crmv1alpha1.UserReference{Name: redeemer}
 		}
@@ -471,20 +535,17 @@ func TestValidateOnboardingInvitationUpdate(t *testing.T) {
 		updated *crmv1alpha1.OnboardingInvitation
 		want    []string
 	}{
-		{name: "existing inviter", old: with("", ""), updated: with(staffUser, "")},
-		{name: "missing inviter", old: with("", ""), updated: with("999", ""),
-			want: []string{`status.inviterRef.name: Invalid value: "999": User not found`}},
-		{name: "redeemed by the verified recipient, email compared without case", old: with(staffUser, ""), updated: with(staffUser, "jane-user")},
-		{name: "redeemed by a missing User", old: with(staffUser, ""), updated: with(staffUser, "999"),
+		{name: "redeemed by the verified recipient, email compared without case", old: with(""), updated: with("jane-user")},
+		{name: "redeemed by a missing User", old: with(""), updated: with("999"),
 			want: []string{`status.redeemedUserRef.name: Invalid value: "999": User not found`}},
-		{name: "redeemed by someone else", old: with(staffUser, ""), updated: with(staffUser, staffUser),
+		{name: "redeemed by someone else", old: with(""), updated: with(staffUser),
 			want: []string{"User's email isn't the invitation's recipientEmail"}},
-		{name: "redeemed with an unverified email", old: with(staffUser, ""), updated: func() *crmv1alpha1.OnboardingInvitation {
-			i := with(staffUser, "hank-user")
+		{name: "redeemed with an unverified email", old: with(""), updated: func() *crmv1alpha1.OnboardingInvitation {
+			i := with("hank-user")
 			i.Spec.RecipientEmail = "hank@example.com"
 			return i
 		}(), want: []string{"User hasn't verified their email"}},
-		{name: "unchanged references aren't checked again", old: with("999", "999"), updated: with("999", "999")},
+		{name: "an unchanged redeemer isn't checked again", old: with("999"), updated: with("999")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

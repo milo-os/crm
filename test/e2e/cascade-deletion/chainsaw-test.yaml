@@ -13,15 +13,16 @@ spec:
       ├── Opportunity
       └── OrganizationOnboarding
           └── OnboardingInvitation
+              └── OnboardingSubmission
 
     - CRM makes each new record owned by the record it belongs to.
     - Nobody can add another owner or change the owner afterwards.
     - Deleting the Company deletes its People, Opportunities, and onboardings,
-      and the onboardings' invitations.
+      the onboardings' invitations, and their submissions.
 
   steps:
     - name: records-are-owned
-      description: Each new record is owned by its Company, and each invitation by its onboarding.
+      description: Each new record is owned by its Company, each invitation by its onboarding, and each submission by its invitation.
       try:
         - create:
             file: resources/owner.yaml
@@ -35,6 +36,8 @@ spec:
             file: resources/onboarding.yaml
         - create:
             file: resources/invitation.yaml
+        - apply:
+            file: resources/submission.yaml
         - assert:
             file: assertions/person-owned.yaml
         - assert:
@@ -43,6 +46,8 @@ spec:
             file: assertions/onboarding-owned.yaml
         - assert:
             file: assertions/invitation-owned.yaml
+        - assert:
+            file: assertions/submission-owned.yaml
 
     - name: owners-are-protected
       description: |
@@ -78,7 +83,7 @@ spec:
     - name: deleting-the-company-deletes-its-records
       description: |
         Deleting the Company deletes its People, Opportunities, and onboardings,
-        and through the onboardings their invitations.
+        and through the onboardings their invitations and submissions.
       try:
         - delete:
             ref:
@@ -93,3 +98,5 @@ spec:
             file: assertions/onboarding-exists.yaml
         - error:
             file: assertions/invitation-exists.yaml
+        - error:
+            file: assertions/submission-exists.yaml

@@ -3,6 +3,10 @@
 package v1alpha1
 
 import (
+	"context"
+	admissionv1 "k8s.io/api/admission/v1"
+	authenticationv1 "k8s.io/api/authentication/v1"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 	"testing"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -55,4 +59,16 @@ func TestInvalid(t *testing.T) {
 	}
 	err := invalid("Person", "jane", field.ErrorList{field.Invalid(field.NewPath("spec"), "x", "bad")})
 	assertInvalid(t, err, "Person", "jane")
+}
+
+func TestRequester(t *testing.T) {
+	withUID := admission.NewContextWithRequest(context.Background(), admission.Request{
+		AdmissionRequest: admissionv1.AdmissionRequest{UserInfo: authenticationv1.UserInfo{Username: "alice@datum.example", UID: "340583683847097153"}},
+	})
+	if got := requester(withUID); got != "340583683847097153" {
+		t.Errorf("requester() = %q, want the UID", got)
+	}
+	if got := requester(context.Background()); got != "" {
+		t.Errorf("requester() without a request = %q, want empty", got)
+	}
 }

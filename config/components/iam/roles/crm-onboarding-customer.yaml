@@ -1,0 +1,18 @@
+apiVersion: iam.miloapis.com/v1alpha1
+kind: Role
+metadata:
+  name: crm.miloapis.com-onboarding-customer
+  annotations:
+    kubernetes.io/display-name: CRM Onboarding Customer
+    kubernetes.io/description: "Complete one onboarding: read and update the customer's own OnboardingSubmission"
+spec:
+  launchStage: Alpha
+  # CRM binds this role to one customer on their one OnboardingSubmission when
+  # they redeem an invitation (#14), and removes the binding when the
+  # invitation stops being current. There is no list or watch, so the customer
+  # can't discover other submissions, and nothing on any other kind.
+  includedPermissions:
+    - crm.miloapis.com/onboardingsubmissions.get
+    - crm.miloapis.com/onboardingsubmissions.update
+    - crm.miloapis.com/onboardingsubmissions.patch
+    - crm.miloapis.com/onboardingsubmissions/status.get

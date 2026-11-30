@@ -1,0 +1,216 @@
+# OnboardingSubmission (crm.miloapis.com): the customer saving and submitting
+# their submission, an operator creating or deleting one, and the requests that
+# must not produce activity, including the CRM service's own writes.
+policy_files:
+  - ../../config/components/activity-policies
+
+resource_kinds:
+  crm.miloapis.com:
+    onboardingsubmissions: OnboardingSubmission
+
+tests:
+  - name: saving details links the submission
+    audit:
+      verb: patch
+      user:
+        username: jane@acme.example
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+        name: acme-onboarding-jane
+      responseStatus:
+        code: 200
+      responseObject:
+        metadata:
+          name: acme-onboarding-jane
+        spec:
+          onboardingRef:
+            name: acme-onboarding
+          invitationRef:
+            name: acme-onboarding-jane
+          organizationDetails:
+            displayName: Acme
+    exp_policy: crm.miloapis.com-onboardingsubmission
+    exp_rule: update
+    exp_summary: jane@acme.example saved submission acme-onboarding-jane
+    exp_change_source: human
+    exp_actor:
+      type: user
+      name: jane@acme.example
+      email: jane@acme.example
+    exp_links:
+      - marker: acme-onboarding-jane
+        apiGroup: crm.miloapis.com
+        kind: OnboardingSubmission
+        name: acme-onboarding-jane
+
+  - name: an update that leaves it submitted is a submit
+    audit:
+      verb: patch
+      user:
+        username: jane@acme.example
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+        name: acme-onboarding-jane
+      responseStatus:
+        code: 200
+      responseObject:
+        metadata:
+          name: acme-onboarding-jane
+        spec:
+          onboardingRef:
+            name: acme-onboarding
+          invitationRef:
+            name: acme-onboarding-jane
+          submitted: true
+    exp_rule: submit
+    exp_summary: jane@acme.example submitted acme-onboarding-jane
+    exp_links:
+      - marker: acme-onboarding-jane
+        apiGroup: crm.miloapis.com
+        kind: OnboardingSubmission
+        name: acme-onboarding-jane
+
+  - name: a full update without a response object is a save
+    audit:
+      verb: update
+      user:
+        username: jane@acme.example
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+        name: acme-onboarding-jane
+      responseStatus:
+        code: 200
+    exp_rule: update
+    exp_summary: jane@acme.example saved submission acme-onboarding-jane
+
+  - name: an operator creating a submission links it
+    audit:
+      verb: create
+      user:
+        username: alice@example.com
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+      responseStatus:
+        code: 201
+      responseObject:
+        metadata:
+          name: acme-onboarding-jane
+    exp_rule: create
+    exp_summary: alice@example.com created submission acme-onboarding-jane
+    exp_links:
+      - marker: acme-onboarding-jane
+        apiGroup: crm.miloapis.com
+        kind: OnboardingSubmission
+
+  - name: create without a response object falls back to a generic summary
+    audit:
+      verb: create
+      user:
+        username: alice@example.com
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+      responseStatus:
+        code: 201
+    exp_rule: create-fallback
+    exp_summary: alice@example.com created a submission
+
+  - name: delete names the removed submission
+    audit:
+      verb: delete
+      user:
+        username: alice@example.com
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+        name: acme-onboarding-jane
+      responseStatus:
+        code: 200
+    exp_rule: delete
+    exp_summary: alice@example.com deleted submission acme-onboarding-jane
+
+  - name: the CRM service creating a submission produces no activity
+    policy: crm.miloapis.com-onboardingsubmission
+    audit:
+      verb: create
+      user:
+        username: system:serviceaccount:crm-system:crm-manager
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+      responseStatus:
+        code: 201
+    exp_no_match: true
+
+  - name: a rejected save produces no activity
+    policy: crm.miloapis.com-onboardingsubmission
+    audit:
+      verb: patch
+      user:
+        username: jane@acme.example
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+        name: acme-onboarding-jane
+      responseStatus:
+        code: 422
+    exp_no_match: true
+
+  - name: status update produces no activity
+    policy: crm.miloapis.com-onboardingsubmission
+    audit:
+      verb: update
+      user:
+        username: alice@example.com
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+        name: acme-onboarding-jane
+        subresource: status
+      responseStatus:
+        code: 200
+    exp_no_match: true
+
+  - name: dry-run save produces no activity
+    policy: crm.miloapis.com-onboardingsubmission
+    audit:
+      verb: patch
+      user:
+        username: jane@acme.example
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+        name: acme-onboarding-jane
+      requestURI: /apis/crm.miloapis.com/v1alpha1/onboardingsubmissions/acme-onboarding-jane?dryRun=All
+      responseStatus:
+        code: 200
+    exp_no_match: true
+
+  - name: reads produce no activity
+    policy: crm.miloapis.com-onboardingsubmission
+    audit:
+      verb: get
+      user:
+        username: jane@acme.example
+      objectRef:
+        apiGroup: crm.miloapis.com
+        apiVersion: v1alpha1
+        resource: onboardingsubmissions
+        name: acme-onboarding-jane
+      responseStatus:
+        code: 200
+    exp_no_match: true

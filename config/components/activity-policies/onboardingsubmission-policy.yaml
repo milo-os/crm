@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# ActivityPolicy for OnboardingSubmission (crm.miloapis.com). CRM creates a
+# submission for each invitation it sends, so creates come from the CRM
+# service and are excluded. The customer saves their details and submits by
+# updating their own submission; those are the activity worth recording.
+#
+# Design principles:
+# - Name the submission, never the details in it, so customer data stays out
+#   of the timeline.
+# - Exclude system actors so controller and service writes do not create noise.
+# - Record only successful (2xx), non-dry-run requests.
+# - Guard every optional field with has(), because a summary that errors sends
+#   the record to the dead-letter queue.
+apiVersion: activity.miloapis.com/v1alpha1
+kind: ActivityPolicy
+metadata:
+  name: crm.miloapis.com-onboardingsubmission
+spec:
+  resource:
+    apiGroup: crm.miloapis.com
+    kind: OnboardingSubmission
+
+  auditRules:
+    # Submitting locks the spec, so after the submitting request a write can
+    # only change metadata, which the customer's client doesn't do. A stored
+    # submission that is submitted was submitted by this request.
+    # "jane@acme.example submitted acme-onboarding-jane"
+    - name: submit
+      match: "!audit.user.username.startsWith('system:') && audit.verb in ['update', 'patch'] && !has(audit.objectRef.subresource) && has(audit.responseObject) && has(audit.responseObject.spec) && has(audit.responseObject.spec.submitted) && audit.responseObject.spec.submitted == true && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
+      summary: "{{ actor }} submitted {{ link(audit.objectRef.name, audit.objectRef) }}"
+
+    # "jane@acme.example saved submission acme-onboarding-jane"
+    - name: update
+      match: "!audit.user.username.startsWith('system:') && audit.verb in ['update', 'patch'] && !has(audit.objectRef.subresource) && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
+      summary: "{{ actor }} saved submission {{ link(audit.objectRef.name, audit.objectRef) }}"
+
+    # No role creates or deletes submissions; these cover a platform operator.
+    # "alice@example.com created submission acme-onboarding-jane"
+    - name: create
+      match: "!audit.user.username.startsWith('system:') && audit.verb == 'create' && has(audit.responseObject) && has(audit.responseObject.metadata) && has(audit.responseObject.metadata.name) && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
+      summary: "{{ actor }} created submission {{ link(audit.responseObject.metadata.name, audit.objectRef) }}"
+
+    - name: create-fallback
+      match: "!audit.user.username.startsWith('system:') && audit.verb == 'create' && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
+      summary: "{{ actor }} created a submission"
+
+    # The submission is gone, so the summary names it without a link.
+    # "alice@example.com deleted submission acme-onboarding-jane"
+    - name: delete
+      match: "!audit.user.username.startsWith('system:') && audit.verb == 'delete' && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
+      summary: "{{ actor }} deleted submission {{ audit.objectRef.name }}"

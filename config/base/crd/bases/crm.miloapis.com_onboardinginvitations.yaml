@@ -27,6 +27,10 @@ spec:
     - jsonPath: .status.phase
       name: Phase
       type: string
+    - jsonPath: .spec.inviterRef.name
+      name: Inviter
+      priority: 1
+      type: string
     - jsonPath: .status.expiresAt
       name: Expires
       type: date
@@ -42,12 +46,13 @@ spec:
       openAPIV3Schema:
         description: |-
           OnboardingInvitation is one recipient's invitation to complete an
-          OrganizationOnboarding. CRM creates it when staff send the onboarding; staff
-          can view invitations but not create or change them. It is cluster-scoped and
-          visible only to Milo staff.
+          OrganizationOnboarding. Staff create it to send, resend, or replace; they
+          can revoke it but not change anything else. It is cluster-scoped and visible
+          only to Milo staff.
 
           An onboarding can have many invitations over time, one per send or
-          replacement, but only its status.currentInvitationRef can be used. List an
+          replacement. The newest live one is current (status.currentInvitationRef);
+          CRM revokes the older ones. List an
           onboarding's or a Person's invitations with a field selector on
           spec.onboardingRef.name or spec.personRef.name.
         properties:
@@ -70,14 +75,33 @@ spec:
             type: object
           spec:
             description: |-
-              OnboardingInvitationSpec is who the invitation is for, captured when it was
-              sent. CRM's send action fills it in when it creates the invitation; no
-              client sets it, and none of it can change afterwards. Everything CRM does
-              with the invitation is in status.
+              OnboardingInvitationSpec is who the invitation is for. Staff send an
+              onboarding by creating an invitation; resending or replacing the recipient
+              is creating another one, which supersedes the rest. Nothing but revoked can
+              change afterwards. Everything CRM does with the invitation is in status.
 
               The onboarding and Person must exist, and the Person must work for the
               onboarding's Company.
             properties:
+              inviterRef:
+                description: |-
+                  InviterRef is the staff User who sent the invitation. CRM's defaulting
+                  webhook records it from the authenticated request when the invitation is
+                  created, replacing anything the client sent, so it can't be forged. The
+                  User must exist. It can't be changed or removed.
+                properties:
+                  name:
+                    description: Name is the User's name.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                    x-kubernetes-validations:
+                    - message: 'must be a valid User name: lowercase letters, digits,
+                        ''-'', and ''.'', starting and ending with a letter or digit'
+                      rule: self.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$')
+                required:
+                - name
+                type: object
               onboardingRef:
                 description: |-
                   OnboardingRef is the onboarding the invitation is for. It can't be
@@ -123,11 +147,12 @@ spec:
                   rule: self == oldSelf
               recipientEmail:
                 description: |-
-                  RecipientEmail is the Person's email when the invitation was sent. CRM
-                  copies it from the Person as it creates the invitation. It can't be
-                  changed, so changing the Person later never redirects an invitation
-                  already sent. Only a User whose verified email matches it can redeem
-                  the invitation.
+                  RecipientEmail is the Person's email when the invitation was sent. When
+                  staff leave it empty, CRM's defaulting webhook copies it from the
+                  Person; either way it must be the Person's email. It can't be changed,
+                  so changing the Person later never redirects an invitation already
+                  sent. Only a User whose verified email matches it can redeem the
+                  invitation.
                 maxLength: 254
                 type: string
                 x-kubernetes-validations:
@@ -135,16 +160,29 @@ spec:
                   rule: self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')
                 - message: recipientEmail can't be changed
                   rule: self == oldSelf
+              revoked:
+                description: |-
+                  Revoked, when true, asks CRM to revoke the invitation: its recipient
+                  loses access, and the onboarding keeps its progress for a later
+                  invitation. It can't be set back to false. CRM records the result in
+                  status.phase.
+                type: boolean
             required:
             - onboardingRef
             - personRef
-            - recipientEmail
             type: object
+            x-kubernetes-validations:
+            - message: inviterRef can't be changed or removed once set
+              rule: '!has(oldSelf.inviterRef) || (has(self.inviterRef) && self.inviterRef
+                == oldSelf.inviterRef)'
+            - message: a revoked invitation can't be restored; send a new one
+              rule: '!has(oldSelf.revoked) || !oldSelf.revoked || (has(self.revoked)
+                && self.revoked)'
           status:
             description: |-
               OnboardingInvitationStatus is what CRM has recorded about the invitation.
               Only CRM writes it; staff roles can read it but not change it, so clients
-              can't set the inviter or claim a redemption.
+              can't claim a redemption.
 
               The invitation holds no link, credential, or anything else that grants
               access to the onboarding. Access comes from IAM, which CRM grants to the
@@ -218,32 +256,11 @@ spec:
               expiresAt:
                 description: |-
                   ExpiresAt is when the invitation stops working if it hasn't been
-                  redeemed, seven days after it was sent. A redeemed invitation doesn't
-                  expire, and an expired one doesn't erase the onboarding's progress.
-
-                  new invitation is decided with the action API (#12).
+                  redeemed: seven days after it was sent, by default. A redeemed
+                  invitation doesn't expire, and an expired one doesn't erase the
+                  onboarding's progress. To re-invite, staff create a new invitation.
                 format: date-time
                 type: string
-              inviterRef:
-                description: |-
-                  InviterRef is the staff User who sent the invitation, taken from the
-                  authenticated request, never from the request body. The User must
-                  exist. Once set, it can't be changed or removed.
-
-                  requester on it, and the controller copies that into this field.
-                properties:
-                  name:
-                    description: Name is the User's name.
-                    maxLength: 253
-                    minLength: 1
-                    type: string
-                    x-kubernetes-validations:
-                    - message: 'must be a valid User name: lowercase letters, digits,
-                        ''-'', and ''.'', starting and ending with a letter or digit'
-                      rule: self.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$')
-                required:
-                - name
-                type: object
               observedGeneration:
                 description: ObservedGeneration is the spec generation the status
                   reflects.
@@ -252,10 +269,9 @@ spec:
               phase:
                 description: |-
                   Phase is where the invitation is in its lifecycle. The conditions give
-                  the details, such as why it was revoked.
-
-                  redeemed, expired, or revoked. Whether actions or the invitation
-                  controller write each phase is decided with the action API (#12).
+                  the details, such as why it was revoked. CRM's invitation controller
+                  sets it as it sends, expires, and revokes the invitation, and as the
+                  recipient redeems it (#14).
                 enum:
                 - Pending
                 - Sent
@@ -290,15 +306,11 @@ spec:
                 - name
                 type: object
               sentTime:
-                description: |
-                  SentTime is when the invitation was sent.
+                description: SentTime is when CRM sent the invitation.
                 format: date-time
                 type: string
             type: object
             x-kubernetes-validations:
-            - message: inviterRef can't be changed or removed once set
-              rule: '!has(oldSelf.inviterRef) || (has(self.inviterRef) && self.inviterRef
-                == oldSelf.inviterRef)'
             - message: redeemedUserRef can't be changed or removed once set
               rule: '!has(oldSelf.redeemedUserRef) || (has(self.redeemedUserRef) &&
                 self.redeemedUserRef == oldSelf.redeemedUserRef)'

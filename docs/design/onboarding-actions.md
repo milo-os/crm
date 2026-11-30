@@ -75,42 +75,43 @@ CRM decides which invitation is current per onboarding:
 2. It ignores revoked and expired ones.
 3. It sorts the rest by `creationTimestamp`, newest first. Timestamps have one-second precision, so two invitations created in the same second are ordered by name; the result is always the same.
 4. The newest one is current. CRM records it in `status.currentInvitationRef`, and only ever emails, redeems, or reads the submission of that one.
-5. Every older one is marked `Revoked`, with a `Superseded` condition naming the newer invitation, and its binding is deleted. If it had been redeemed, that customer loses access, which is what replacing a recipient means.
+5. Every older one is marked `Revoked`, with a `Superseded` condition naming the newer invitation, and its binding and submission are deleted. If it had been redeemed, that customer loses access, which is what replacing a recipient means.
 
-**Cancelling never deletes anything.** CRM keeps cancelled onboardings, revoked invitations, and their submissions as records, so staff can see past attempts on an Opportunity, for example "we started onboarding Acme in March, then cancelled it". Staff have no `delete` permission on onboardings, invitations, or submissions. These records only go away when their Company is deleted.
+**Cancelling keeps the records.** CRM keeps cancelled onboardings and ended invitations, so staff can see past attempts on an Opportunity, for example "we started onboarding Acme in March, then cancelled it". It deletes only the submission of an invitation that ends, by expiry, revocation, supersession, or cancellation: what the customer entered under an invitation that no longer works isn't kept. Staff have no `delete` permission on onboardings, invitations, or submissions. The rest only goes away when their Company is deleted.
 
 ## The customer's submission
 
-An `OnboardingSubmission` holds everything the customer enters, and nothing else.
+An `OnboardingSubmission` holds everything CRM needs to set up the customer's organization, and is what the customer accepts when they submit. It is the source of truth for provisioning (#15): CRM sets up exactly what the submission says. The spec is what the customer completes; the terms staff agreed are in status, which only CRM writes.
 
 | Part | Contents | Written by |
 |---|---|---|
 | `spec.onboardingRef`, `spec.invitationRef` | which onboarding and invitation it belongs to | CRM, on create; immutable |
-| `spec.organizationDetails`, `spec.billing.contactInfo`, `spec.billing.taxIds`, `spec.billing.invoice` | the details the customer completes | CRM seeds them; then the customer |
-| `spec.submitted` | the customer's final answer | the customer |
-| `status` | the agreed currency and payment arrangement and the agreement versions to accept (all for display), validation conditions | CRM |
+| `spec.organizationDetails`, `spec.billing` (contact, tax IDs, invoice details) | the details the customer completes | CRM seeds them; then the customer |
+| `spec.submitted` | the customer's acceptance of the whole submission, terms included | the customer |
+| `status.terms` | the terms staff agreed: the Company, the billing currency, payment arrangement, and agreement reference, and who authorized Invoice billing | CRM, copied from the onboarding when it creates the submission |
+| `status.conditions` | validation conditions; the agreement versions to accept (#14) | CRM |
 
-Because the record contains only customer fields, it **is** the allowlist of what the customer can write. A field added to the onboarding later never becomes customer-readable or customer-writable by accident.
+The onboarding's billing is split into terms and details, and the submission reuses each half: the details in its spec, the terms in its status. The customer can't write status, so the terms need no rule of their own: IAM keeps them out of the customer's reach, and the onboarding they're copied from is locked by then. A field added to the onboarding later never reaches the customer unless CRM copies it into the submission.
 
 How it works:
 
 - **One per invitation.** CRM's invitation controller creates it when the invitation is sent, named after the invitation, so creating it again is a no-op. It is owned by the invitation, which adds one level to CRM's ownership tree: Company → onboarding → invitation → submission.
-- **Seeded, then the customer's.** CRM copies the staff-prepared details from the onboarding into the first submission. A resend or replacement seeds the new submission from the previous one instead, so the customer's corrections carry over. Agreement acceptance never carries over: the new recipient submits, and so accepts, for themselves.
+- **Seeded, then the customer's.** CRM copies the staff-prepared details from the onboarding into the submission's spec, and the terms into its status. Every invitation gets a new submission seeded this way: when an invitation ends, its submission is deleted, so a resend or replacement starts again from the onboarding, and the customer's earlier corrections don't carry over.
 - **The onboarding's details are locked once sent.** The customer's working copy is the submission, so staff changes after send would never reach it. Once sent, staff read the submission, and the customer makes any corrections.
 - **CRM locks before it seeds.** When the first invitation is sent, CRM moves the onboarding to `Invited` before creating the submission from its details. The details are then locked by the time they're copied, so no staff edit can land between the copy and the lock and be missed by the customer's submission.
 - **Locked on submit, not on a phase change.** A CEL rule on the submission makes its whole spec immutable once `spec.submitted` is `true`, in the same write. There is no window between "submitted" and CRM moving the onboarding's phase.
 - **The customer can't choose the agreement versions.** CRM puts the versions to accept in the submission's status. Submitting accepts the versions shown there, and CRM records exactly those.
-- **Submitting:** CRM checks that the submission belongs to the onboarding's current invitation and that the invitation is redeemed. It then records on the onboarding's status the submission (`submissionRef`), the submitter, the time, and the accepted agreement versions, and moves the onboarding to `Completing`. The locked submission is the snapshot that provisioning (#15) reads. A submission of a superseded invitation is ignored.
-- **Invoice details** are only accepted when the onboarding's payment arrangement is Invoice. A validating webhook checks this, since CEL can't read the onboarding. It is a reference check, not a check on who is asking.
+- **Submitting:** CRM checks that the submission belongs to the onboarding's current invitation and that the invitation is redeemed. It then records on the onboarding's status the submission (`submissionRef`), the submitter, the time, and the accepted agreement versions, and moves the onboarding to `Completing`. Provisioning (#15) reads the locked submission, which has everything it needs; the first administrator is the invitation's redeemer. A superseded invitation's submission no longer exists.
+- **Invoice details** are only accepted when the onboarding's payment arrangement is Invoice. The arrangement is in the submission's status, which a schema rule can't rely on, so a validating webhook reads the onboarding. It is a reference check, not a check on who is asking.
 
 ```mermaid
 stateDiagram-v2
     direction LR
-    [*] --> Editable: CRM creates it on send<br/>(seeded from the onboarding<br/>or the previous submission)
+    [*] --> Editable: CRM creates it on send<br/>(seeded from the onboarding)
     Editable --> Editable: customer saves details
     Editable --> Submitted: customer sets submitted<br/>(spec locked by CEL)
     Submitted --> [*]: CRM records it on the onboarding<br/>and provisions
-    Editable --> Superseded: invitation revoked<br/>or superseded<br/>(kept as a record, ignored)
+    Editable --> [*]: invitation expired, revoked,<br/>or superseded<br/>(CRM deletes it)
 ```
 
 ## Authorization
@@ -192,13 +193,13 @@ A binding exists only while its invitation is redeemed and current. Every way it
 | Invitation revoked | staff set `spec.revoked: true` on it | CRM's invitation controller | when it marks the invitation Revoked |
 | Onboarding cancelled | staff set `spec.cancelled: true` on the onboarding | CRM's invitation controller | when it revokes the onboarding's invitations, before the onboarding becomes `Cancelled` |
 | Onboarding complete | CRM finishes provisioning (#16) | CRM's completion controller | after the customer's organization membership exists, so they always have access to one or the other |
-| Person deleted | staff delete the invitation's Person | CRM's Person finalizer (#13) | when it revokes the Person's invitations, before the Person is removed |
+| Person deleted | staff delete the invitation's Person | the garbage collector, after CRM's Person finalizer deletes the Person's invitations | with each invitation's submission, before the Person is removed |
 | User deleted | the redeemed Milo User is deleted | CRM's redemption controller, which already watches Users | when it sees the deletion; the binding's subject UID no longer matches anyone, so it grants nothing until then |
 | Submission deleted | staff delete the Company (no one deletes submissions directly) | Milo's garbage collector | with the submission, through the owner the `PolicyBindingAdopter` sets |
 
 Two cases never have a binding to delete: an invitation that **expires** was never redeemed, and a **submitted** onboarding keeps its binding until it completes, so the customer can still follow its progress. CEL already stops them changing anything.
 
-**A binding that outlives its invitation is harmless.** Until CRM deletes it, or if deleting it fails and is retried, a replaced customer can still edit only their own submission. CRM no longer reads that submission, because it belongs to a superseded invitation. Nothing they write reaches the onboarding, and they can't cancel it, because they have no access to it.
+**A binding that outlives its invitation is harmless.** Until CRM deletes it, or if deleting it fails and is retried, it names a submission CRM is deleting and no longer reads. Nothing the replaced customer could write reaches the onboarding, and they can't cancel it, because they have no access to it.
 
 ### What a request looks like
 
@@ -228,14 +229,11 @@ A staff member making the same request is refused by IAM: staff roles can only r
 
 ## Recording who acted
 
-IAM can say *whether* a User may write, but nothing records *who* did. CRM's defaulting webhook, the same one that sets owner references, records the requester's `UserInfo.UID`, which is the Milo User's name, into the field that belongs to the action. It **overwrites** any value the client sent, so attribution can't be forged:
+IAM can say *whether* a User may write, but nothing records *who* did. When staff create an invitation, CRM's defaulting webhook, the same one that sets owner references, records the requester's `UserInfo.UID`, which is the Milo User's name, as the invitation's `spec.inviterRef` *(new)*. It **overwrites** any value the client sent, so the inviter can't be forged.
 
-| When | Field recorded | Kept where |
-|---|---|---|
-| An invitation is created (send, resend, replace) | the inviter | the invitation's `spec.inviterRef` *(new)*; immutable, like the rest of its spec |
-| `paymentArrangement` becomes `Invoice` while in Draft | who authorized invoicing, and when | the onboarding's billing; cleared if switched back to Card; locked once sent |
+The inviter lives in spec, not status, because a defaulting webhook can only change what the request writes, and status can't be written on create. CEL keeps it immutable, and the defaulter is its only writer. As a backstop, the validating webhook rejects an invitation whose recorded inviter isn't the requester, so a missing or misconfigured defaulter fails closed instead of storing the client's value. `spec.inviterRef` replaces today's `status.inviterRef`.
 
-These fields live in spec, not status, because a defaulting webhook can only change what the request writes, and a spec write can't write status. CEL keeps them immutable, and the defaulter is their only writer. As a backstop, the validating webhook rejects a request whose recorded identity doesn't match the requester, so a missing or misconfigured defaulter fails closed instead of storing the client's value. `spec.inviterRef` replaces today's `status.inviterRef`: the inviter is recorded when staff create the invitation, and status can't be written on create, so it has no status copy.
+**Invoice authorization is the sender's.** When CRM first sends an onboarding whose payment arrangement is Invoice, it records that invitation's inviter, and the time, in the onboarding's `status.invoiceAuthorization`. Sending is when staff commit to the terms: the onboarding's billing locks then. It stays in status, which only CRM writes.
 
 **The submitter needs no recording.** Only one User can write a submission: its invitation's redeemer, through the binding. When the submission is submitted, CRM records that redeemer as the submitter on the onboarding.
 
@@ -343,13 +341,13 @@ These changes land with the issues that implement the actions, not in #12:
 
 | Resource | Change | Issue |
 |---|---|---|
-| `OnboardingSubmission` | new kind: the customer's details, `spec.submitted`, CEL lock on submit; status with the terms and agreement versions to display | #13 creates it on send; #14 the customer journey |
+| `OnboardingSubmission` | new kind: the customer's details and `spec.submitted` in spec, with a CEL lock on submit; the onboarding's terms in `status.terms`; the agreement versions to display | #13 creates it on send; #14 the customer journey |
 | `OnboardingInvitation` | staff create it; `status.inviterRef` moves to `spec.inviterRef` (recorded by the defaulter, immutable); add `spec.revoked`; `recipientEmail` defaults from the Person | #13 |
 | `OrganizationOnboarding` | add `spec.cancelled` (staff only, can't be undone); the details lock once sent, not just the billing terms (a change to the #11 CEL lock) | #13 |
 | `OrganizationOnboarding` | status records the submission, submitter, time, and accepted agreement versions | #14 |
-| `OrganizationOnboarding` | record the invoice authorizer from the request when Invoice is chosen | #13 |
+| `OrganizationOnboarding` | CRM records the first send's inviter as the invoice authorizer when the arrangement is Invoice | #13 |
 | Roles | the admin role gains invitation `create` and `update`, reads submissions, and loses onboarding `delete`; the viewer role reads submissions; new `crm.miloapis.com-onboarding-customer` | #13 |
-| Webhooks | the defaulter records the inviter and invoice authorizer; the validating webhook checks submissions' references and invoice details | #13, #14 |
+| Webhooks | the defaulter records the inviter and defaults the recipient email; the validating webhook checks the inviter, submissions' references, and invoice details | #13, #14 |
 | Controllers | invitation (current, submission, email, expiry, revoke), redemption (match, binding, PlatformAccess), submission, cancellation | #13, #14 |
 
 ## What changes in the main design

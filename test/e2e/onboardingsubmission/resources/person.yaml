@@ -1,0 +1,9 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Person
+metadata:
+  name: jared-dunn
+spec:
+  givenName: Jared
+  email: jared@aviato.example
+  companyRef:
+    name: aviato

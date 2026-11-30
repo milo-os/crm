@@ -1,0 +1,10 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Opportunity
+metadata:
+  name: aviato-sale
+spec:
+  displayName: Aviato sale
+  companyRef:
+    name: aviato
+  ownerRef:
+    name: e2e-submission-owner

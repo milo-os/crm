@@ -1,8 +1,11 @@
+# The status sent with the spec was dropped. CRM's controller may already have
+# sent the invitation, so this checks only that the client's values weren't
+# stored.
 apiVersion: crm.miloapis.com/v1alpha1
 kind: OnboardingInvitation
 metadata:
   name: status-on-create
-(status.inviterRef == null): true
+(spec.inviterRef == null): true
 (status.redeemedUserRef == null): true
-(status.phase == null): true
-(status.expiresAt == null): true
+(status.phase != 'Redeemed'): true
+(status.expiresAt != '2026-12-01T00:00:00Z'): true

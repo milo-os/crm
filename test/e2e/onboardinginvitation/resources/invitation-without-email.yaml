@@ -1,7 +1,7 @@
 apiVersion: crm.miloapis.com/v1alpha1
 kind: OnboardingInvitation
 metadata:
-  name: missing-recipient-email
+  name: without-email
 spec:
   onboardingRef:
     name: pied-piper-onboarding

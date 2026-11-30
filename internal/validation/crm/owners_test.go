@@ -64,7 +64,7 @@ func TestOwnerReferences(t *testing.T) {
 	t.Run("invitation owned by its Person instead of its onboarding", func(t *testing.T) {
 		i := invitation("acme-onboarding", "jane")
 		i.OwnerReferences = []metav1.OwnerReference{ownerRef("Person", "jane")}
-		assertErrors(t, ValidateOnboardingInvitationCreate(ctx, c, i), `can only be owned by its OrganizationOnboarding acme-onboarding`)
+		assertErrors(t, ValidateOnboardingInvitationCreate(ctx, c, i, ""), `can only be owned by its OrganizationOnboarding acme-onboarding`)
 	})
 	t.Run("invitation update removing the owner", func(t *testing.T) {
 		old := invitation("acme-onboarding", "jane")

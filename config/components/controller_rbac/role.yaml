@@ -30,6 +30,7 @@ rules:
   resources:
   - companies
   - onboardinginvitations
+  - onboardingsubmissions
   - opportunities
   - organizationonboardings
   - people

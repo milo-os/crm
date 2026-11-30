@@ -12,6 +12,7 @@ spec:
       address:
         city: Palo Alto
   billing:
+    agreementReference: MSA-2026-001
     paymentArrangement: Invoice
     contactInfo:
       email: billing@hooli.example
@@ -28,5 +29,4 @@ spec:
         value: "12-3456789"
     invoice:
       purchaseOrderNumber: PO-1001
-      agreementReference: MSA-2026-001
       accountsPayableEmail: ap@hooli.example

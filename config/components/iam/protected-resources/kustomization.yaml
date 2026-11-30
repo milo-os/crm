@@ -5,3 +5,4 @@ resources:
   - opportunity.yaml
   - organizationonboarding.yaml
   - onboardinginvitation.yaml
+  - onboardingsubmission.yaml

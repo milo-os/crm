@@ -3,3 +3,4 @@
 resources:
   - crm-admin.yaml
   - crm-viewer.yaml
+  - crm-onboarding-customer.yaml
