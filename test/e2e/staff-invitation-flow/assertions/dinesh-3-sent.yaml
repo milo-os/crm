@@ -1,0 +1,7 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: eklow-onboarding-dinesh-3
+status:
+  phase: Sent
+(status.expiresAt != null): true

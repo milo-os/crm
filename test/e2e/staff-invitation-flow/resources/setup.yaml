@@ -1,0 +1,73 @@
+apiVersion: iam.miloapis.com/v1alpha1
+kind: User
+metadata:
+  name: e2e-flow-owner
+spec:
+  email: flow-owner@datum.example
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Company
+metadata:
+  name: eklow-labs
+spec:
+  displayName: Eklow Labs
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Person
+metadata:
+  name: dinesh-chugtai
+spec:
+  givenName: Dinesh
+  email: dinesh@eklow.example
+  companyRef:
+    name: eklow-labs
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Person
+metadata:
+  name: monica-hall
+spec:
+  givenName: Monica
+  email: monica@eklow.example
+  companyRef:
+    name: eklow-labs
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Opportunity
+metadata:
+  name: eklow-sale
+spec:
+  displayName: Eklow sale
+  companyRef:
+    name: eklow-labs
+  ownerRef:
+    name: e2e-flow-owner
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: eklow-onboarding
+spec:
+  companyRef:
+    name: eklow-labs
+  opportunityRef:
+    name: eklow-sale
+  organizationDetails:
+    displayName: Eklow
+  billing:
+    currency: USD
+---
+# The recipients' Users, for the stand-in redemptions.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: User
+metadata:
+  name: e2e-dinesh
+spec:
+  email: dinesh@eklow.example
+---
+apiVersion: iam.miloapis.com/v1alpha1
+kind: User
+metadata:
+  name: e2e-monica
+spec:
+  email: monica@eklow.example

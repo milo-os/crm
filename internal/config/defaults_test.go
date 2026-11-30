@@ -3,6 +3,7 @@ package config_test
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/serializer"
@@ -37,5 +38,19 @@ func TestDecodingEmptyOperatorConfigAppliesDefaults(t *testing.T) {
 	}
 	if cfg.MetricsServer.TLS.CertName != "tls.crt" || cfg.MetricsServer.TLS.KeyName != "tls.key" {
 		t.Errorf("MetricsServer.TLS cert/key = %q/%q, want tls.crt/tls.key", cfg.MetricsServer.TLS.CertName, cfg.MetricsServer.TLS.KeyName)
+	}
+	// zz_generated.defaults.go is maintained by hand (defaulter-gen doesn't
+	// find this package's tag), so this guards the onboarding defaults' call.
+	if cfg.Onboarding.InvitationTTL.Duration != 7*24*time.Hour {
+		t.Errorf("Onboarding.InvitationTTL = %v, want seven days", cfg.Onboarding.InvitationTTL.Duration)
+	}
+	if cfg.Onboarding.AccessNamespace != "milo-system" || cfg.Onboarding.EmailNamespace != "milo-system" {
+		t.Errorf("Onboarding namespaces = %q/%q, want milo-system", cfg.Onboarding.AccessNamespace, cfg.Onboarding.EmailNamespace)
+	}
+	if cfg.Onboarding.EmailTemplate != "crm.miloapis.com-onboarding-invitation" {
+		t.Errorf("Onboarding.EmailTemplate = %q", cfg.Onboarding.EmailTemplate)
+	}
+	if cfg.Onboarding.OnboardingURL != "https://cloud.datum.net/onboarding" {
+		t.Errorf("Onboarding.OnboardingURL = %q", cfg.Onboarding.OnboardingURL)
 	}
 }

@@ -19,6 +19,7 @@ func RegisterDefaults(scheme *runtime.Scheme) error {
 func SetObjectDefaults_CRMOperator(in *CRMOperator) {
 	SetDefaults_CRMOperator(in)
 	SetDefaults_MetricsServerConfig(&in.MetricsServer)
+	SetDefaults_OnboardingConfig(&in.Onboarding)
 	SetDefaults_TLSConfig(&in.MetricsServer.TLS)
 	if in.WebhookServer != nil {
 		SetDefaults_WebhookServerConfig(in.WebhookServer)

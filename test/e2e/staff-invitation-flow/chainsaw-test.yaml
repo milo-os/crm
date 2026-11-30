@@ -1,0 +1,233 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kyverno/chainsaw/main/.schemas/json/test-chainsaw-v1alpha1.json
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: staff-invitation-flow
+spec:
+  description: |
+    Walks staff's whole invitation flow against CRM's controller:
+    send (with one Email per invitation), resend, replace, revoke, expiry,
+    cancelling the onboarding, and deleting a Person.
+    Needs the dev overlay's short invitation TTL (30s).
+    Redemption is #14, so redeem.sh stands in for it: it writes the
+    invitation's status and creates the customer's binding as CRM will, and
+    the test checks that ending the invitation deletes that binding.
+
+  steps:
+    - name: setup
+      try:
+        # Emails aren't owned by their invitation, so a failed earlier run
+        # leaves them behind; the resend step counts them.
+        - script:
+            content: >-
+              kubectl delete emails -n milo-system
+              -l 'crm.miloapis.com/onboarding in (eklow-onboarding,eklow-onboarding-2)'
+            check:
+              ($error == null): true
+        - create:
+            file: resources/setup.yaml
+
+    - name: send
+      description: |
+        Creating an invitation sends it: CRM moves the onboarding to Invited,
+        creates the invitation's submission seeded from the onboarding, and
+        marks the invitation Sent. The onboarding's details are then locked.
+      try:
+        - create:
+            file: resources/invitation-dinesh-1.yaml
+        - assert:
+            file: assertions/dinesh-1-sent.yaml
+        - assert:
+            file: assertions/current-dinesh-1.yaml
+        - assert:
+            file: assertions/submission-dinesh-1.yaml
+        - assert:
+            file: assertions/email-dinesh-1.yaml
+        - script:
+            content: >-
+              kubectl patch -n milo-system
+              $(kubectl get emails -n milo-system -l crm.miloapis.com/invitation=eklow-onboarding-dinesh-1 -o name)
+              --subresource=status --type=merge
+              -p '{"status":{"conditions":[{"type":"Delivered","status":"True","reason":"Delivered","message":"Delivered by the provider.","lastTransitionTime":"2026-01-01T00:00:00Z"}]}}'
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/dinesh-1-delivered.yaml
+        - patch:
+            file: resources/patch-onboarding-details.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'details and billing')): true
+
+    - name: resend
+      description: |
+        The customer redeems the first invitation and corrects their
+        submission. Staff send the same Person a new invitation: it
+        supersedes the first, whose binding and submission are deleted. The
+        new submission starts again from the onboarding, so the correction
+        is gone.
+      try:
+        - script:
+            content: ./redeem.sh eklow-onboarding-dinesh-1 e2e-dinesh
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/binding-dinesh-1.yaml
+        - patch:
+            file: resources/patch-submission-dinesh-1.yaml
+        - create:
+            file: resources/invitation-dinesh-2.yaml
+        - assert:
+            file: assertions/dinesh-2-sent.yaml
+        - assert:
+            file: assertions/dinesh-1-revoked-superseded.yaml
+        - error:
+            file: assertions/binding-dinesh-1.yaml
+        - error:
+            file: assertions/submission-dinesh-1-exists.yaml
+        - assert:
+            file: assertions/current-dinesh-2.yaml
+        - assert:
+            file: assertions/submission-dinesh-2-seeded.yaml
+        - script:
+            content: >-
+              kubectl get emails -n milo-system -l crm.miloapis.com/onboarding=eklow-onboarding --no-headers | wc -l | tr -d '[:space:]'
+            check:
+              ($error == null): true
+              ($stdout == '2'): true
+
+    - name: replace
+      description: |
+        Inviting another Person supersedes the current invitation the same
+        way: its submission is deleted, and the new one starts from the
+        onboarding.
+      try:
+        - create:
+            file: resources/invitation-monica.yaml
+        - assert:
+            file: assertions/monica-sent.yaml
+        - assert:
+            file: assertions/dinesh-2-revoked-superseded.yaml
+        - error:
+            file: assertions/submission-dinesh-2-exists.yaml
+        - assert:
+            file: assertions/current-monica.yaml
+        - assert:
+            file: assertions/submission-monica-seeded.yaml
+
+    - name: revoke
+      description: |
+        Staff revoke the current, redeemed invitation: it loses its binding,
+        and the onboarding is left with none.
+      try:
+        - script:
+            content: ./redeem.sh eklow-onboarding-monica e2e-monica
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/binding-monica.yaml
+        - patch:
+            file: resources/patch-revoke-monica.yaml
+        - assert:
+            file: assertions/monica-revoked-by-staff.yaml
+        - error:
+            file: assertions/binding-monica.yaml
+        - error:
+            file: assertions/submission-monica-exists.yaml
+        - assert:
+            file: assertions/no-current.yaml
+
+    - name: expiry
+      description: |
+        An invitation nobody redeems expires after the TTL, and its
+        submission is deleted; the onboarding stays Invited.
+      timeouts:
+        assert: 90s
+      try:
+        - create:
+            file: resources/invitation-dinesh-3.yaml
+        - assert:
+            file: assertions/dinesh-3-sent.yaml
+        - assert:
+            file: assertions/current-dinesh-3.yaml
+        - assert:
+            file: assertions/dinesh-3-expired.yaml
+        - assert:
+            file: assertions/no-current.yaml
+        - error:
+            file: assertions/submission-dinesh-3-exists.yaml
+        - assert:
+            file: assertions/onboarding-still-invited.yaml
+
+    - name: cancel
+      description: |
+        A redeemed invitation doesn't expire. Cancelling the onboarding
+        revokes its live invitation, which loses its binding, and is final:
+        no new invitation can be sent.
+      try:
+        - create:
+            file: resources/invitation-dinesh-4.yaml
+        - assert:
+            file: assertions/dinesh-4-sent.yaml
+        - assert:
+            file: assertions/current-dinesh-4.yaml
+        - script:
+            content: ./redeem.sh eklow-onboarding-dinesh-4 e2e-dinesh
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/binding-dinesh-4.yaml
+        - sleep:
+            duration: 35s
+        - assert:
+            file: assertions/dinesh-4-redeemed.yaml
+        - assert:
+            file: assertions/current-dinesh-4.yaml
+        - patch:
+            file: resources/patch-cancel.yaml
+        - assert:
+            file: assertions/onboarding-cancelled.yaml
+        - assert:
+            file: assertions/dinesh-4-revoked-cancelled.yaml
+        - error:
+            file: assertions/binding-dinesh-4.yaml
+        - error:
+            file: assertions/submission-dinesh-4-exists.yaml
+        - create:
+            file: resources/invitation-after-cancel.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'the onboarding is cancelled')): true
+      cleanup:
+        - script:
+            content: kubectl delete emails -n milo-system -l crm.miloapis.com/onboarding=eklow-onboarding
+
+    - name: deleting-a-person
+      description: |
+        Deleting a Person deletes their invitations first, and with each its
+        submission; then the Person goes.
+      try:
+        - create:
+            file: resources/person-deletion-setup.yaml
+        - assert:
+            file: assertions/laurie-sent.yaml
+        - assert:
+            file: assertions/laurie-has-finalizer.yaml
+        - assert:
+            file: assertions/laurie-submission-exists.yaml
+        - delete:
+            ref:
+              apiVersion: crm.miloapis.com/v1alpha1
+              kind: Person
+              name: laurie-bream
+        - error:
+            file: assertions/laurie-invitation-exists.yaml
+        - error:
+            file: assertions/laurie-submission-exists.yaml
+        - error:
+            file: assertions/laurie-exists.yaml
+      cleanup:
+        - script:
+            content: kubectl delete emails -n milo-system -l crm.miloapis.com/onboarding=eklow-onboarding-2

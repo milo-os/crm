@@ -1,0 +1,7 @@
+# An expiry ends the invitation, not the onboarding: it stays Invited.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: eklow-onboarding
+status:
+  phase: Invited

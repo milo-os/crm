@@ -1,0 +1,31 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Person
+metadata:
+  name: laurie-bream
+spec:
+  givenName: Laurie
+  email: laurie@eklow.example
+  companyRef:
+    name: eklow-labs
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: eklow-onboarding-2
+spec:
+  companyRef:
+    name: eklow-labs
+  opportunityRef:
+    name: eklow-sale
+  billing:
+    currency: USD
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: eklow-onboarding-2-laurie
+spec:
+  onboardingRef:
+    name: eklow-onboarding-2
+  personRef:
+    name: laurie-bream

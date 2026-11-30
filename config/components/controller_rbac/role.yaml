@@ -29,13 +29,62 @@ rules:
   - crm.miloapis.com
   resources:
   - companies
-  - onboardinginvitations
-  - onboardingsubmissions
   - opportunities
+  verbs:
+  - get
+- apiGroups:
+  - crm.miloapis.com
+  resources:
+  - onboardinginvitations
+  verbs:
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
+  - crm.miloapis.com
+  resources:
+  - onboardinginvitations/status
+  - onboardingsubmissions/status
+  - organizationonboardings/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - crm.miloapis.com
+  resources:
+  - onboardingsubmissions
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - watch
+- apiGroups:
+  - crm.miloapis.com
+  resources:
   - organizationonboardings
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - crm.miloapis.com
+  resources:
   - people
   verbs:
   - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - crm.miloapis.com
+  resources:
+  - people/finalizers
+  verbs:
+  - update
 - apiGroups:
   - example.miloapis.com
   resources:
@@ -65,9 +114,25 @@ rules:
 - apiGroups:
   - iam.miloapis.com
   resources:
+  - policybindings
+  verbs:
+  - delete
+  - get
+- apiGroups:
+  - iam.miloapis.com
+  resources:
   - users
   verbs:
   - get
+- apiGroups:
+  - notification.miloapis.com
+  resources:
+  - emails
+  verbs:
+  - create
+  - get
+  - list
+  - watch
 - apiGroups:
   - resourcemanager.miloapis.com
   resources:
