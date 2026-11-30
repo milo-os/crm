@@ -263,6 +263,7 @@ tasks:
           crd/organizations.resourcemanager.miloapis.com \
           crd/users.iam.miloapis.com \
           crd/policybindings.iam.miloapis.com \
+          crd/emails.notification.miloapis.com \
           crd/billingaccounts.billing.miloapis.com --timeout=120s
 
         echo ""
