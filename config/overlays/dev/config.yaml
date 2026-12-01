@@ -5,6 +5,10 @@ metricsServer:
 # Serves the admission webhooks with the cert-manager certificate mounted at
 # /tmp/k8s-webhook-server/serving-certs.
 webhookServer: {}
+# Invitations expire after seconds, not seven days, so end-to-end tests can
+# watch one expire.
+onboarding:
+  invitationTTL: 30s
 # Uncomment and set kubeconfigPath to point at Milo's control plane API server
 # when running against a remote cluster.
 # kubeconfigPath: /etc/milo/kubeconfig

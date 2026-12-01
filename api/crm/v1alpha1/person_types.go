@@ -57,6 +57,12 @@ type PersonStatus struct {
 	UserRef *UserReference `json:"userRef,omitempty"`
 }
 
+// PersonInvitationsFinalizer is the finalizer CRM's Person controller adds to
+// every Person. When the Person is deleted, CRM deletes their invitations,
+// then removes it. An invitation is only accepted for a Person who has it, so
+// no invitation outlives its Person.
+const PersonInvitationsFinalizer = "crm.miloapis.com/invitations"
+
 // Person is a sales contact at a Company, including people without a Milo
 // account. It is cluster-scoped and managed only by Milo staff.
 //

@@ -1,0 +1,9 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: eklow-onboarding-dinesh-1
+status:
+  conditions:
+    - type: Delivered
+      status: "True"
+      reason: Delivered

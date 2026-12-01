@@ -42,6 +42,7 @@ it.
 | People on an Opportunity work for the Opportunity's Company | when a Person is added |
 | An onboarding's Opportunity is with the onboarding's Company | on create |
 | An invitation's Person works for the onboarding's Company | on create |
+| An invitation's Person has the `crm.miloapis.com/invitations` finalizer CRM's Person controller adds, and isn't being deleted, so the invitation can't outlive them | on create |
 | An invitation's onboarding isn't cancelled, submitted, or complete: those can't be sent again | on create |
 | An invitation's `recipientEmail` is its Person's email (ignoring case); the defaulter copies it when it's left out | on create |
 | An invitation's `inviterRef` is the requesting User, who exists; a request without a User records none | on create |

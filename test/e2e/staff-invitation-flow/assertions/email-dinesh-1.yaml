@@ -1,0 +1,13 @@
+# CRM names Emails after the invitation's UID, so this matches by annotation.
+apiVersion: notification.miloapis.com/v1alpha1
+kind: Email
+metadata:
+  namespace: milo-system
+  annotations:
+    crm.miloapis.com/onboarding: eklow-onboarding
+    crm.miloapis.com/invitation: eklow-onboarding-dinesh-1
+spec:
+  templateRef:
+    name: crm.miloapis.com-onboarding-invitation
+  recipient:
+    emailAddress: dinesh@eklow.example

@@ -25,6 +25,8 @@ spec:
             file: resources/company.yaml
         - create:
             file: resources/person.yaml
+        - assert:
+            file: assertions/richard-hendricks-has-finalizer.yaml
         - create:
             file: resources/opportunity.yaml
         - create:
@@ -212,6 +214,8 @@ spec:
             file: resources/other-company.yaml
         - create:
             file: resources/other-person.yaml
+        - assert:
+            file: assertions/jian-yang-has-finalizer.yaml
         - create:
             file: resources/invitation-unknown-onboarding.yaml
             expect:

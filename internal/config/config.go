@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -42,6 +43,55 @@ type CRMOperator struct {
 	// controller falls back to in-cluster config / $KUBECONFIG via
 	// ctrl.GetConfig(), which is useful for local development.
 	KubeconfigPath string `json:"kubeconfigPath,omitempty"`
+
+	// Onboarding configures the onboarding controllers.
+	Onboarding OnboardingConfig `json:"onboarding"`
+}
+
+// OnboardingConfig configures how CRM sends invitations and grants customers
+// access.
+type OnboardingConfig struct {
+	// InvitationTTL is how long a sent invitation can be redeemed. Defaults
+	// to seven days; end-to-end tests set it to seconds.
+	InvitationTTL metav1.Duration `json:"invitationTTL"`
+
+	// AccessNamespace is the Milo namespace CRM keeps customers'
+	// PolicyBindings in, next to its roles. Defaults to milo-system.
+	AccessNamespace string `json:"accessNamespace"`
+
+	// EmailNamespace is the Milo namespace CRM creates invitation Emails
+	// in. Defaults to milo-system.
+	EmailNamespace string `json:"emailNamespace"`
+
+	// EmailTemplate is the EmailTemplate invitations are sent with.
+	// Defaults to crm.miloapis.com-onboarding-invitation, which
+	// config/components/email-templates installs.
+	EmailTemplate string `json:"emailTemplate"`
+
+	// OnboardingURL is the cloud portal page the invitation links to; the
+	// submission's name is appended. Defaults to
+	// https://cloud.datum.net/onboarding.
+	OnboardingURL string `json:"onboardingURL"`
+}
+
+// SetDefaults_OnboardingConfig sets the invitation TTL, namespaces, email
+// template, and onboarding URL.
+func SetDefaults_OnboardingConfig(obj *OnboardingConfig) {
+	if obj.InvitationTTL.Duration == 0 {
+		obj.InvitationTTL = metav1.Duration{Duration: 7 * 24 * time.Hour}
+	}
+	if obj.AccessNamespace == "" {
+		obj.AccessNamespace = "milo-system"
+	}
+	if obj.EmailNamespace == "" {
+		obj.EmailNamespace = "milo-system"
+	}
+	if obj.EmailTemplate == "" {
+		obj.EmailTemplate = "crm.miloapis.com-onboarding-invitation"
+	}
+	if obj.OnboardingURL == "" {
+		obj.OnboardingURL = "https://cloud.datum.net/onboarding"
+	}
 }
 
 // RestConfig returns the *rest.Config used to connect to the Milo control plane.
