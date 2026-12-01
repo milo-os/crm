@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
@@ -46,7 +47,15 @@ func testScheme(t *testing.T) *runtime.Scheme {
 // reconciler runs against a fake API server holding objs.
 func reconciler(t *testing.T, objs ...client.Object) (*OnboardingReconciler, client.Client) {
 	t.Helper()
+	return reconcilerWith(t, interceptor.Funcs{}, objs...)
+}
+
+// reconcilerWith is reconciler with funcs intercepting the fake API server's
+// calls, to make something happen at an exact moment of a reconcile.
+func reconcilerWith(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) (*OnboardingReconciler, client.Client) {
+	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
+		WithInterceptorFuncs(funcs).
 		WithObjects(objs...).
 		WithStatusSubresource(&crmv1alpha1.OrganizationOnboarding{}, &crmv1alpha1.OnboardingInvitation{},
 			&crmv1alpha1.OnboardingSubmission{}, &crmv1alpha1.Person{}).

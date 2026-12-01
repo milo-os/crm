@@ -350,7 +350,8 @@ func (r *OnboardingReconciler) recordTerms(ctx context.Context, onboarding *crmv
 
 // submittedInvitation returns the live, redeemed invitation whose submission
 // the customer submitted, or nil. Only the current invitation's submission can
-// be changed, so there is at most one.
+// be changed, so there is at most one. It remembers each submission it reads,
+// so ending that invitation only deletes the version it checked.
 func (r *OnboardingReconciler) submittedInvitation(ctx context.Context, live []*invitationState) (*invitationState, error) {
 	for _, invitation := range live {
 		if invitation.Status.Phase != crmv1alpha1.InvitationPhaseRedeemed || invitation.Status.RedeemedUserRef == nil {
@@ -364,6 +365,7 @@ func (r *OnboardingReconciler) submittedInvitation(ctx context.Context, live []*
 		case err != nil:
 			return nil, fmt.Errorf("reading submission %s: %w", invitation.Name, err)
 		}
+		invitation.submission = submission
 		if submission.Spec.Submitted {
 			return invitation, nil
 		}
@@ -372,17 +374,19 @@ func (r *OnboardingReconciler) submittedInvitation(ctx context.Context, live []*
 }
 
 // saveInvitations writes the status of every invitation this pass changed.
-// Every one it changed has ended, so it also deletes their PolicyBinding and
-// submission.
+// Every one it changed has ended, so it also deletes their submission and
+// PolicyBinding. The submission goes first: if it changed since CRM checked
+// it, the delete is refused and nothing else is touched, so the next pass
+// decides again with the submission as it is now.
 func (r *OnboardingReconciler) saveInvitations(ctx context.Context, invitations []*invitationState) error {
 	for _, invitation := range invitations {
 		if !invitation.changed {
 			continue
 		}
-		if err := r.deleteBinding(ctx, invitation.OnboardingInvitation); err != nil {
+		if err := r.deleteSubmission(ctx, invitation); err != nil {
 			return err
 		}
-		if err := r.deleteSubmission(ctx, invitation.OnboardingInvitation); err != nil {
+		if err := r.deleteBinding(ctx, invitation.OnboardingInvitation); err != nil {
 			return err
 		}
 		if err := r.Client.Status().Update(ctx, invitation.OnboardingInvitation); err != nil {
@@ -407,13 +411,24 @@ func (r *OnboardingReconciler) deleteBinding(ctx context.Context, invitation *cr
 	return nil
 }
 
-// deleteSubmission deletes an invitation's submission, if there is one.
-func (r *OnboardingReconciler) deleteSubmission(ctx context.Context, invitation *crmv1alpha1.OnboardingInvitation) error {
+// deleteSubmission deletes an invitation's submission, if there is one. If
+// CRM read it in this pass, it deletes only that version: a submission the
+// customer changed since, for example by submitting it, makes the delete fail
+// with a conflict, and the error makes CRM reconcile again and keep it.
+func (r *OnboardingReconciler) deleteSubmission(ctx context.Context, invitation *invitationState) error {
 	submission := &crmv1alpha1.OnboardingSubmission{ObjectMeta: metav1.ObjectMeta{Name: invitation.Name}}
-	if err := r.Client.Delete(ctx, submission); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("deleting submission %s: %w", submission.Name, err)
+	var opts []client.DeleteOption
+	if checked := invitation.submission; checked != nil {
+		opts = append(opts, client.Preconditions{UID: &checked.UID, ResourceVersion: &checked.ResourceVersion})
 	}
-	return nil
+	err := r.Client.Delete(ctx, submission, opts...)
+	switch {
+	case err == nil, apierrors.IsNotFound(err):
+		return nil
+	case apierrors.IsConflict(err):
+		return fmt.Errorf("submission %s changed since CRM checked it; deciding again: %w", submission.Name, err)
+	}
+	return fmt.Errorf("deleting submission %s: %w", submission.Name, err)
 }
 
 // BindingName is the name of the PolicyBinding that gives an invitation's
@@ -485,6 +500,10 @@ func onboardingOfEmail(_ context.Context, obj client.Object) []reconcile.Request
 type invitationState struct {
 	*crmv1alpha1.OnboardingInvitation
 	changed bool
+	// submission is its submission as CRM read it in this pass, if it did.
+	// Deleting the submission is conditional on that version, so a submit
+	// that lands after CRM checked it is never deleted.
+	submission *crmv1alpha1.OnboardingSubmission
 }
 
 // isFinished reports an onboarding the invitation controller no longer

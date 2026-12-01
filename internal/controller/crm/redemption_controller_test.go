@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
@@ -393,4 +394,66 @@ func TestAReplacementDoesNotDiscardASubmission(t *testing.T) {
 	if err := c.Get(context.Background(), types.NamespacedName{Name: replacement.Name}, &crmv1alpha1.OnboardingSubmission{}); !apierrors.IsNotFound(err) {
 		t.Errorf("the replacement was sent: its submission exists (%v)", err)
 	}
+}
+
+// TestASubmitDuringAReplacementIsKept is the customer's submit landing while
+// CRM supersedes their invitation: after CRM checked the submission, still a
+// draft, but before it deleted it. The delete is conditional on the version
+// CRM checked, so it is refused; the next pass sees the submit, keeps the
+// submission, and revokes the replacement instead.
+func TestASubmitDuringAReplacementIsKept(t *testing.T) {
+	ctx := context.Background()
+	o := onboarding("acme-onboarding", crmv1alpha1.OnboardingPhaseInProgress)
+	i := invitation("acme-onboarding-jane", o.Name, crmv1alpha1.InvitationPhaseRedeemed, time.Hour)
+	i.Status.RedeemedUserRef = &crmv1alpha1.UserReference{Name: "jane-user"}
+	replacement := invitation("acme-onboarding-bob", o.Name, "", time.Second)
+	replacement.Spec.PersonRef = crmv1alpha1.PersonReference{Name: "bob"}
+
+	submitted := false
+	r, c := reconcilerWith(t, interceptor.Funcs{
+		Delete: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*crmv1alpha1.OnboardingSubmission); ok && obj.GetName() == i.Name && !submitted {
+				// The customer's submit is acknowledged just before CRM deletes.
+				submitted = true
+				draft := &crmv1alpha1.OnboardingSubmission{}
+				if err := cl.Get(ctx, types.NamespacedName{Name: i.Name}, draft); err != nil {
+					return err
+				}
+				draft.Spec.Submitted = true
+				if err := cl.Update(ctx, draft); err != nil {
+					return err
+				}
+			}
+			return cl.Delete(ctx, obj, opts...)
+		},
+	}, o, i, replacement, submissionOf(i), binding(i))
+
+	// The first pass supersedes the draft's invitation, but its delete is
+	// refused: the submission changed since CRM checked it.
+	if _, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: o.Name}}); !apierrors.IsConflict(err) {
+		t.Fatalf("first pass: err = %v, want a conflict on the changed submission", err)
+	}
+	if !submitted {
+		t.Fatal("the test's submit never happened")
+	}
+	if phase := getInvitation(t, c, i.Name).Status.Phase; phase != crmv1alpha1.InvitationPhaseRedeemed {
+		t.Errorf("after the refused delete, phase = %q, want Redeemed: nothing is ended", phase)
+	}
+	if _, err := getBinding(c, i); err != nil {
+		t.Errorf("after the refused delete, the customer lost access: %v", err)
+	}
+
+	// The next pass sees the submit and keeps it.
+	reconcileOnboarding(t, r, o.Name)
+
+	kept := getSubmission(t, c, i.Name)
+	if !kept.Spec.Submitted {
+		t.Errorf("the submission = %+v, want the customer's submit", kept.Spec)
+	}
+	got := getOnboarding(t, c, o.Name)
+	if got.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting ||
+		got.Status.Submission == nil || got.Status.Submission.SubmissionRef.Name != i.Name {
+		t.Errorf("onboarding status = %+v, want Completing with %s recorded", got.Status, i.Name)
+	}
+	assertRevoked(t, getInvitation(t, c, replacement.Name), ReasonOnboardingSubmitted)
 }
