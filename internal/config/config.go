@@ -59,6 +59,12 @@ type OnboardingConfig struct {
 	// PolicyBindings in, next to its roles. Defaults to milo-system.
 	AccessNamespace string `json:"accessNamespace"`
 
+	// CustomerRole is the role CRM binds a redeemer to, on their
+	// submission only. It lives in AccessNamespace. Defaults to
+	// crm.miloapis.com-onboarding-customer, which config/components/iam
+	// installs.
+	CustomerRole string `json:"customerRole"`
+
 	// EmailNamespace is the Milo namespace CRM creates invitation Emails
 	// in. Defaults to milo-system.
 	EmailNamespace string `json:"emailNamespace"`
@@ -82,6 +88,9 @@ func SetDefaults_OnboardingConfig(obj *OnboardingConfig) {
 	}
 	if obj.AccessNamespace == "" {
 		obj.AccessNamespace = "milo-system"
+	}
+	if obj.CustomerRole == "" {
+		obj.CustomerRole = "crm.miloapis.com-onboarding-customer"
 	}
 	if obj.EmailNamespace == "" {
 		obj.EmailNamespace = "milo-system"

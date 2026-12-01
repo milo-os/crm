@@ -140,16 +140,21 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				return fmt.Errorf("creating example Resource controller: %w", err)
 			}
 
-			if err = (&crmcontroller.OnboardingReconciler{
+			onboardings := &crmcontroller.OnboardingReconciler{
 				Client:          mgr.GetClient(),
 				APIReader:       mgr.GetAPIReader(),
 				InvitationTTL:   serverConfig.Onboarding.InvitationTTL.Duration,
 				AccessNamespace: serverConfig.Onboarding.AccessNamespace,
+				CustomerRole:    serverConfig.Onboarding.CustomerRole,
 				EmailNamespace:  serverConfig.Onboarding.EmailNamespace,
 				EmailTemplate:   serverConfig.Onboarding.EmailTemplate,
 				OnboardingURL:   serverConfig.Onboarding.OnboardingURL,
-			}).SetupWithManager(mgr); err != nil {
+			}
+			if err = onboardings.SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating onboarding controller: %w", err)
+			}
+			if err = (&crmcontroller.RedemptionReconciler{OnboardingReconciler: onboardings}).SetupWithManager(mgr); err != nil {
+				return fmt.Errorf("creating redemption controller: %w", err)
 			}
 
 			if err = (&crmcontroller.PersonReconciler{

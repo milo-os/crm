@@ -22,10 +22,6 @@ import (
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
 )
 
-// CustomerRole is the role a redeemer is bound to on their submission;
-// config/components/iam installs it in the access namespace.
-const CustomerRole = "crm.miloapis.com-onboarding-customer"
-
 // Indexes in the manager's cache, matching Users and invitations by email.
 // Milo doesn't normalise User.spec.email, so both sides are lower-cased.
 const (
@@ -172,7 +168,7 @@ func (r *OnboardingReconciler) grantAccess(ctx context.Context, current *invitat
 	binding := &iamv1alpha1.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace},
 		Spec: iamv1alpha1.PolicyBindingSpec{
-			RoleRef:  iamv1alpha1.RoleReference{Name: CustomerRole, Namespace: r.AccessNamespace},
+			RoleRef:  iamv1alpha1.RoleReference{Name: r.CustomerRole, Namespace: r.AccessNamespace},
 			Subjects: []iamv1alpha1.Subject{{Kind: "User", Name: user.Name, UID: string(user.UID)}},
 			ResourceSelector: iamv1alpha1.ResourceSelector{ResourceRef: &iamv1alpha1.ResourceReference{
 				APIGroup: crmv1alpha1.GroupVersion.Group,

@@ -70,14 +70,12 @@ const (
 //     Invited, creates the invitation's submission seeded from the
 //     onboarding, emails the recipient once, then marks the invitation Sent;
 //   - mirrors the Email's delivery onto the current invitation;
-//   - redeems the current invitation once exactly one verified User has its
-//     recipient email, links the Person to them, grants them access to their
-//     submission, and moves the onboarding to InProgress;
 //   - takes the submission as final once the customer submits it, and moves
 //     the onboarding to Completing.
 //
 // Ending an invitation, by revoking or expiring it, deletes its submission
-// and the customer's PolicyBinding.
+// and the customer's PolicyBinding. Redeeming the current invitation is the
+// RedemptionReconciler's.
 type OnboardingReconciler struct {
 	Client client.Client
 	// APIReader reads invitations from the API server, not the cache, so an
@@ -87,6 +85,9 @@ type OnboardingReconciler struct {
 	InvitationTTL time.Duration
 	// AccessNamespace is where customers' PolicyBindings live.
 	AccessNamespace string
+	// CustomerRole is the role a redeemer is bound to on their submission,
+	// in AccessNamespace.
+	CustomerRole string
 	// EmailNamespace is where invitation Emails are created.
 	EmailNamespace string
 	// EmailTemplate is the EmailTemplate invitations are sent with.
@@ -170,15 +171,9 @@ func (r *OnboardingReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	if err := r.syncDelivery(ctx, current); err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.redeem(ctx, current, now); err != nil {
-		return ctrl.Result{}, err
-	}
 	// A redeemed invitation always names its redeemer; without one there is
-	// no User to grant access to or record as the submitter.
+	// no User to record as the submitter.
 	if current.Status.Phase == crmv1alpha1.InvitationPhaseRedeemed && current.Status.RedeemedUserRef != nil {
-		if err := r.finishRedemption(ctx, onboarding, current); err != nil {
-			return ctrl.Result{}, err
-		}
 		if err := r.acceptSubmission(ctx, onboarding, current, now); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -405,12 +400,9 @@ func (r *OnboardingReconciler) clock() time.Time {
 }
 
 // SetupWithManager registers the controller. It reconciles an onboarding
-// whenever it, one of its invitations or submissions, an invitation Email,
-// or a User with an invitation's recipient email changes.
+// whenever it, one of its invitations or submissions, or an invitation Email
+// changes.
 func (r *OnboardingReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	if err := indexEmails(context.Background(), mgr); err != nil {
-		return err
-	}
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("organizationonboarding").
 		For(&crmv1alpha1.OrganizationOnboarding{}).
@@ -431,7 +423,6 @@ func (r *OnboardingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: submission.Spec.OnboardingRef.Name}}}
 			})).
 		Watches(&notificationv1alpha1.Email{}, handler.EnqueueRequestsFromMapFunc(onboardingOfEmail)).
-		Watches(&iamv1alpha1.User{}, handler.EnqueueRequestsFromMapFunc(r.onboardingsOfUser)).
 		Complete(r)
 }
 
