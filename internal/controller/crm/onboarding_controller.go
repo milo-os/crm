@@ -74,8 +74,10 @@ const (
 //     the onboarding to Completing.
 //
 // Ending an invitation, by revoking or expiring it, deletes its submission
-// and the customer's PolicyBinding. Redeeming the current invitation is the
-// RedemptionReconciler's.
+// and the customer's PolicyBinding. The RedemptionReconciler marks the current
+// invitation redeemed; this reconciler then links the Person, grants access,
+// and moves the onboarding to InProgress, so it alone creates and deletes the
+// customer's binding.
 type OnboardingReconciler struct {
 	Client client.Client
 	// APIReader reads invitations from the API server, not the cache, so an
@@ -172,8 +174,11 @@ func (r *OnboardingReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		return ctrl.Result{}, err
 	}
 	// A redeemed invitation always names its redeemer; without one there is
-	// no User to record as the submitter.
+	// no User to grant access to or record as the submitter.
 	if current.Status.Phase == crmv1alpha1.InvitationPhaseRedeemed && current.Status.RedeemedUserRef != nil {
+		if err := r.finishRedemption(ctx, onboarding, current); err != nil {
+			return ctrl.Result{}, err
+		}
 		if err := r.acceptSubmission(ctx, onboarding, current, now); err != nil {
 			return ctrl.Result{}, err
 		}

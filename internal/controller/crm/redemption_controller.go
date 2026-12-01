@@ -17,23 +17,23 @@ import (
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
 )
 
-// RedemptionReconciler redeems an onboarding's current invitation, with the
-// steps in redemption.go: once exactly one verified User has the recipient
-// email, it records them on the invitation, links the Person, grants them
-// access to their submission, and moves the onboarding to InProgress.
+// RedemptionReconciler redeems an onboarding's current invitation with
+// redeem, in redemption.go: once exactly one verified User has the recipient
+// email, it records them on the invitation. It only marks the invitation
+// redeemed.
 //
-// It shares the OnboardingReconciler's configuration and helpers, but runs
-// as its own controller: it is triggered by Users signing up or verifying
-// their email, which the onboarding's lifecycle doesn't depend on. Which
-// invitation is current, and ending invitations, stay with the
-// OnboardingReconciler.
+// It runs as its own controller because it is triggered by Users signing up
+// or verifying their email, which the onboarding's lifecycle doesn't depend
+// on. What follows a redemption (linking the Person, granting access, moving
+// the onboarding to InProgress) is the OnboardingReconciler's, so that the
+// binding is created and deleted by one controller, one onboarding at a
+// time: a binding granted in parallel with a supersede could outlive its
+// invitation.
 type RedemptionReconciler struct {
 	*OnboardingReconciler
 }
 
 // +kubebuilder:rbac:groups=iam.miloapis.com,resources=users,verbs=get;list;watch
-// +kubebuilder:rbac:groups=iam.miloapis.com,resources=policybindings,verbs=get;create;delete
-// +kubebuilder:rbac:groups=crm.miloapis.com,resources=people/status,verbs=get;update;patch
 
 // Reconcile returns an error only when a retry can fix it; see "Reconcile
 // errors" in CLAUDE.md.
@@ -52,15 +52,7 @@ func (r *RedemptionReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	current := &invitationState{OnboardingInvitation: invitation}
 
-	if err := r.redeem(ctx, current, r.clock()); err != nil {
-		return ctrl.Result{}, err
-	}
-	// A redeemed invitation always names its redeemer; without one there is
-	// no User to grant access to.
-	if current.Status.Phase != crmv1alpha1.InvitationPhaseRedeemed || current.Status.RedeemedUserRef == nil {
-		return ctrl.Result{}, nil
-	}
-	return ctrl.Result{}, r.finishRedemption(ctx, onboarding, current)
+	return ctrl.Result{}, r.redeem(ctx, current, r.clock())
 }
 
 // SetupWithManager registers the email indexes and the controller. It
