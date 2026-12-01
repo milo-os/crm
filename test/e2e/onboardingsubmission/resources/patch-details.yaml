@@ -5,3 +5,7 @@ metadata:
 spec:
   organizationDetails:
     displayName: Aviato
+  billing:
+    contactInfo:
+      name: Jared Dunn
+      email: billing@aviato.example

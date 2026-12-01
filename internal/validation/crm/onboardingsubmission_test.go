@@ -79,9 +79,68 @@ func TestValidateOnboardingSubmissionCreate(t *testing.T) {
 	}
 }
 
+// customerRecords is records where each onboarding's invitation is in a
+// different state, for checking the customer's writes: acme's and
+// invoiced's current invitations are redeemed; sent's isn't redeemed yet;
+// revoked's was revoked by staff; and replaced's redeemed invitation was
+// superseded by a newer one.
+func customerRecords(t *testing.T) client.Reader {
+	t.Helper()
+	current := func(o *crmv1alpha1.OrganizationOnboarding, invitation string) *crmv1alpha1.OrganizationOnboarding {
+		o.Status.CurrentInvitationRef = &crmv1alpha1.OnboardingInvitationReference{Name: invitation}
+		return o
+	}
+	inPhase := func(i *crmv1alpha1.OnboardingInvitation, phase crmv1alpha1.InvitationPhase) *crmv1alpha1.OnboardingInvitation {
+		i.Status.Phase = phase
+		return i
+	}
+	invoiced := onboarding("invoiced-onboarding", "acme", "acme-sale", crmv1alpha1.OnboardingPhaseInProgress)
+	invoiced.Spec.Billing.PaymentArrangement = crmv1alpha1.PaymentArrangementInvoice
+	revoked := inPhase(invitation("revoked-onboarding", "jane"), crmv1alpha1.InvitationPhaseRedeemed)
+	revoked.Spec.Revoked = true
+
+	objs := []client.Object{
+		current(onboarding("acme-onboarding", "acme", "acme-sale", crmv1alpha1.OnboardingPhaseInProgress), "acme-onboarding-jane"),
+		inPhase(invitation("acme-onboarding", "jane"), crmv1alpha1.InvitationPhaseRedeemed),
+		current(invoiced, "invoiced-onboarding-jane"),
+		inPhase(invitation("invoiced-onboarding", "jane"), crmv1alpha1.InvitationPhaseRedeemed),
+		current(onboarding("sent-onboarding", "acme", "acme-sale", crmv1alpha1.OnboardingPhaseInvited), "sent-onboarding-jane"),
+		inPhase(invitation("sent-onboarding", "jane"), crmv1alpha1.InvitationPhaseSent),
+		current(onboarding("revoked-onboarding", "acme", "acme-sale", crmv1alpha1.OnboardingPhaseInProgress), "revoked-onboarding-jane"),
+		revoked,
+		current(onboarding("replaced-onboarding", "acme", "acme-sale", crmv1alpha1.OnboardingPhaseInvited), "replaced-onboarding-bob"),
+		inPhase(invitation("replaced-onboarding", "jane"), crmv1alpha1.InvitationPhaseRedeemed),
+	}
+	for _, o := range recordObjects() {
+		if o.GetName() != "acme-onboarding" && o.GetName() != "acme-onboarding-jane" {
+			objs = append(objs, o)
+		}
+	}
+	return fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(objs...).Build()
+}
+
+// complete gives a submission the details it needs to be submitted.
+func complete(s *crmv1alpha1.OnboardingSubmission) *crmv1alpha1.OnboardingSubmission {
+	s.Spec.OrganizationDetails = &crmv1alpha1.OnboardingOrganizationDetails{DisplayName: "Acme Corp"}
+	s.Spec.Billing = &crmv1alpha1.OnboardingBillingDetails{
+		ContactInfo: &crmv1alpha1.OnboardingBillingContactInfo{Name: "Jane Smith", Email: "billing@acme.example"},
+	}
+	return s
+}
+
+// submitted marks a submission as submitted.
+func submitted(s *crmv1alpha1.OnboardingSubmission) *crmv1alpha1.OnboardingSubmission {
+	s.Spec.Submitted = true
+	return s
+}
+
 func TestValidateOnboardingSubmissionUpdate(t *testing.T) {
 	ctx := context.Background()
-	c := submissionRecords(t)
+	c := customerRecords(t)
+	withDetails := func(s *crmv1alpha1.OnboardingSubmission) *crmv1alpha1.OnboardingSubmission {
+		s.Spec.OrganizationDetails = &crmv1alpha1.OnboardingOrganizationDetails{DisplayName: "Acme Corp"}
+		return s
+	}
 
 	tests := []struct {
 		name    string
@@ -89,11 +148,8 @@ func TestValidateOnboardingSubmissionUpdate(t *testing.T) {
 		updated *crmv1alpha1.OnboardingSubmission
 		want    []string
 	}{
-		{name: "details saved", old: submission("acme-onboarding", "acme-onboarding-jane"), updated: func() *crmv1alpha1.OnboardingSubmission {
-			s := submission("acme-onboarding", "acme-onboarding-jane")
-			s.Spec.OrganizationDetails = &crmv1alpha1.OnboardingOrganizationDetails{DisplayName: "Acme Corp"}
-			return s
-		}()},
+		{name: "details saved", old: submission("acme-onboarding", "acme-onboarding-jane"),
+			updated: withDetails(submission("acme-onboarding", "acme-onboarding-jane"))},
 		{name: "invoice details added when billed by invoice", old: submission("invoiced-onboarding", "invoiced-onboarding-jane"),
 			updated: withInvoice(submission("invoiced-onboarding", "invoiced-onboarding-jane"))},
 		{name: "invoice details added when billed by card", old: submission("acme-onboarding", "acme-onboarding-jane"),
@@ -106,6 +162,41 @@ func TestValidateOnboardingSubmissionUpdate(t *testing.T) {
 			s.OwnerReferences = nil
 			return s
 		}(), want: []string{"owner references can't be changed"}},
+
+		// Only the current, redeemed invitation's submission can be changed.
+		{name: "details saved before the invitation is redeemed", old: submission("sent-onboarding", "sent-onboarding-jane"),
+			updated: withDetails(submission("sent-onboarding", "sent-onboarding-jane")),
+			want:    []string{"spec.invitationRef.name: Forbidden: the invitation is Sent, not Redeemed"}},
+		{name: "details saved after staff revoked the invitation", old: submission("revoked-onboarding", "revoked-onboarding-jane"),
+			updated: withDetails(submission("revoked-onboarding", "revoked-onboarding-jane")),
+			want:    []string{"spec.invitationRef.name: Forbidden: the invitation is Revoked, not Redeemed"}},
+		{name: "details saved after the invitation was replaced", old: submission("replaced-onboarding", "replaced-onboarding-jane"),
+			updated: withDetails(submission("replaced-onboarding", "replaced-onboarding-jane")),
+			want:    []string{"spec.invitationRef.name: Forbidden: the invitation is no longer the onboarding's current one"}},
+		{name: "status written by CRM before the invitation is redeemed", old: submission("sent-onboarding", "sent-onboarding-jane"),
+			updated: func() *crmv1alpha1.OnboardingSubmission {
+				s := submission("sent-onboarding", "sent-onboarding-jane")
+				s.Status.Terms = &crmv1alpha1.OnboardingSubmissionTerms{CompanyRef: crmv1alpha1.CompanyReference{Name: "acme"}}
+				return s
+			}()},
+
+		// Submitting needs the required details.
+		{name: "submitted with the required details", old: complete(submission("acme-onboarding", "acme-onboarding-jane")),
+			updated: submitted(complete(submission("acme-onboarding", "acme-onboarding-jane")))},
+		{name: "submitted without any details", old: submission("acme-onboarding", "acme-onboarding-jane"),
+			updated: submitted(submission("acme-onboarding", "acme-onboarding-jane")),
+			want: []string{
+				"spec.organizationDetails.displayName: Required value: required to submit",
+				"spec.billing.contactInfo.name: Required value: required to submit",
+				"spec.billing.contactInfo.email: Required value: required to submit",
+			}},
+		{name: "submitted with a blank display name", old: complete(submission("acme-onboarding", "acme-onboarding-jane")),
+			updated: func() *crmv1alpha1.OnboardingSubmission {
+				s := submitted(complete(submission("acme-onboarding", "acme-onboarding-jane")))
+				s.Spec.OrganizationDetails.DisplayName = "  "
+				return s
+			}(),
+			want: []string{"spec.organizationDetails.displayName: Required value"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

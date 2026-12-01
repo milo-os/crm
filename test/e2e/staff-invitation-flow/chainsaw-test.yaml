@@ -9,9 +9,9 @@ spec:
     send (with one Email per invitation), resend, replace, revoke, expiry,
     cancelling the onboarding, and deleting a Person.
     Needs the dev overlay's short invitation TTL (30s).
-    Redemption is #14, so redeem.sh stands in for it: it writes the
-    invitation's status and creates the customer's binding as CRM will, and
-    the test checks that ending the invitation deletes that binding.
+    Recipients redeem by verifying their email: the test marks their Milo
+    User verified, and CRM redeems, grants access, and later, when the
+    invitation ends, deletes the binding.
 
   steps:
     - name: setup
@@ -24,6 +24,18 @@ spec:
                 names=$(./emails.sh onboarding $o)
                 [ -z "$names" ] || kubectl delete emails -n milo-system $names
               done
+            check:
+              ($error == null): true
+        # Bindings are named after their invitation's UID and, in kind, outlive
+        # it: Milo's PolicyBindingAdopter, which ties them to the submission,
+        # doesn't run here. Delete those an earlier run left for this suite's
+        # submissions, or the checks that a binding is gone would find them.
+        - script:
+            content: |
+              names=$(kubectl get policybindings -n milo-system \
+                -o jsonpath='{range .items[?(@.spec.resourceSelector.resourceRef.kind=="OnboardingSubmission")]}{.metadata.name} {.spec.resourceSelector.resourceRef.name}{"\n"}{end}' \
+                | awk '$2 ~ /^eklow-onboarding-/ {print $1}')
+              [ -z "$names" ] || kubectl delete policybindings -n milo-system $names
             check:
               ($error == null): true
         - create:
@@ -68,24 +80,39 @@ spec:
 
     - name: resend
       description: |
-        The customer redeems the first invitation and corrects their
-        submission. Staff send the same Person a new invitation: it
-        supersedes the first, whose binding and submission are deleted. The
-        new submission starts again from the onboarding, so the correction
-        is gone.
+        The recipient verifies their email, so CRM redeems the first
+        invitation and grants them their submission; they correct it. Staff
+        send the same Person a new invitation: it supersedes the first, whose
+        binding and submission are deleted. Their User is still verified, so
+        CRM redeems the new one straight away; its submission starts again
+        from the onboarding, so the correction is gone.
       try:
         - script:
-            content: ./redeem.sh eklow-onboarding-dinesh-1 e2e-dinesh
+            content: >-
+              kubectl patch user e2e-dinesh --subresource=status --type=merge
+              -p '{"status":{"emailVerification":"Verified"}}'
             check:
               ($error == null): true
         - assert:
+            file: assertions/dinesh-1-redeemed.yaml
+        - assert:
             file: assertions/binding-dinesh-1.yaml
+        - script:
+            content: ./binding.sh eklow-onboarding-dinesh-1 e2e-dinesh
+            check:
+              ($error == null): true
         - patch:
             file: resources/patch-submission-dinesh-1.yaml
         - create:
             file: resources/invitation-dinesh-2.yaml
         - assert:
-            file: assertions/dinesh-2-sent.yaml
+            file: assertions/dinesh-2-redeemed.yaml
+        - assert:
+            file: assertions/binding-dinesh-2.yaml
+        - script:
+            content: ./binding.sh eklow-onboarding-dinesh-2 e2e-dinesh
+            check:
+              ($error == null): true
         - assert:
             file: assertions/dinesh-1-revoked-superseded.yaml
         - error:
@@ -106,8 +133,8 @@ spec:
     - name: replace
       description: |
         Inviting another Person supersedes the current invitation the same
-        way: its submission is deleted, and the new one starts from the
-        onboarding.
+        way: its binding and submission are deleted, and the new submission
+        starts from the onboarding.
       try:
         - create:
             file: resources/invitation-monica.yaml
@@ -115,6 +142,8 @@ spec:
             file: assertions/monica-sent.yaml
         - assert:
             file: assertions/dinesh-2-revoked-superseded.yaml
+        - error:
+            file: assertions/binding-dinesh-2.yaml
         - error:
             file: assertions/submission-dinesh-2-exists.yaml
         - assert:
@@ -124,15 +153,24 @@ spec:
 
     - name: revoke
       description: |
-        Staff revoke the current, redeemed invitation: it loses its binding,
-        and the onboarding is left with none.
+        The recipient verifies their email and CRM redeems the invitation.
+        Staff revoke it: it loses its binding, and the onboarding is left
+        with none.
       try:
         - script:
-            content: ./redeem.sh eklow-onboarding-monica e2e-monica
+            content: >-
+              kubectl patch user e2e-monica --subresource=status --type=merge
+              -p '{"status":{"emailVerification":"Verified"}}'
             check:
               ($error == null): true
         - assert:
+            file: assertions/monica-redeemed.yaml
+        - assert:
             file: assertions/binding-monica.yaml
+        - script:
+            content: ./binding.sh eklow-onboarding-monica e2e-monica
+            check:
+              ($error == null): true
         - patch:
             file: resources/patch-revoke-monica.yaml
         - assert:
@@ -147,10 +185,17 @@ spec:
     - name: expiry
       description: |
         An invitation nobody redeems expires after the TTL, and its
-        submission is deleted; the onboarding stays Invited.
+        submission is deleted; the onboarding stays Invited. The recipient's
+        email is unverified again, so CRM can't redeem it.
       timeouts:
         assert: 90s
       try:
+        - script:
+            content: >-
+              kubectl patch user e2e-dinesh --subresource=status --type=merge
+              -p '{"status":{"emailVerification":"Unverified"}}'
+            check:
+              ($error == null): true
         - create:
             file: resources/invitation-dinesh-3.yaml
         - assert:
@@ -179,17 +224,25 @@ spec:
         - assert:
             file: assertions/current-dinesh-4.yaml
         - script:
-            content: ./redeem.sh eklow-onboarding-dinesh-4 e2e-dinesh
+            content: >-
+              kubectl patch user e2e-dinesh --subresource=status --type=merge
+              -p '{"status":{"emailVerification":"Verified"}}'
             check:
               ($error == null): true
         - assert:
+            file: assertions/dinesh-4-redeemed.yaml
+        - assert:
             file: assertions/binding-dinesh-4.yaml
+        - script:
+            content: ./binding.sh eklow-onboarding-dinesh-4 e2e-dinesh
+            check:
+              ($error == null): true
         - sleep:
             duration: 35s
         - assert:
             file: assertions/dinesh-4-redeemed.yaml
         - assert:
-            file: assertions/current-dinesh-4.yaml
+            file: assertions/current-dinesh-4-redeemed.yaml
         - patch:
             file: resources/patch-cancel.yaml
         - assert:

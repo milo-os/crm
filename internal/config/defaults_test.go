@@ -47,6 +47,9 @@ func TestDecodingEmptyOperatorConfigAppliesDefaults(t *testing.T) {
 	if cfg.Onboarding.AccessNamespace != "milo-system" || cfg.Onboarding.EmailNamespace != "milo-system" {
 		t.Errorf("Onboarding namespaces = %q/%q, want milo-system", cfg.Onboarding.AccessNamespace, cfg.Onboarding.EmailNamespace)
 	}
+	if cfg.Onboarding.CustomerRole != "crm.miloapis.com-onboarding-customer" {
+		t.Errorf("Onboarding.CustomerRole = %q", cfg.Onboarding.CustomerRole)
+	}
 	if cfg.Onboarding.EmailTemplate != "crm.miloapis.com-onboarding-invitation" {
 		t.Errorf("Onboarding.EmailTemplate = %q", cfg.Onboarding.EmailTemplate)
 	}

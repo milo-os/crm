@@ -8,8 +8,11 @@ spec:
     Tests the OnboardingSubmission resource definition against a real API server:
     - A submission is named after its invitation and owned by it.
     - Its invitation must exist and be for its onboarding.
+    - Only the current, redeemed invitation's submission can be changed:
+      Jared's invitations are redeemed once his User verifies their email.
     - Invoice details are only accepted when the onboarding bills by invoice.
-    - Its references can't change, and submitting locks it for good.
+    - Its references can't change; submitting needs the required details,
+      locks it for good, and CRM records it on the onboarding.
 
   steps:
     - name: setup
@@ -29,6 +32,8 @@ spec:
             file: resources/onboardings.yaml
         - create:
             file: resources/invitations.yaml
+        - create:
+            file: resources/jared-user.yaml
 
     - name: submission-belongs-to-its-invitation
       description: A submission named after its invitation is accepted and owned by it.
@@ -70,6 +75,27 @@ spec:
                   ($error != null): true
                   (contains($error, 'onboardingRef can')): true
 
+    - name: changes-need-a-redeemed-invitation
+      description: |
+        Until the invitation is redeemed, its submission can't be changed.
+        Once Jared's User verifies their email, CRM redeems both his
+        invitations, and his submissions can be changed.
+      try:
+        - patch:
+            file: resources/patch-details.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'only a redeemed invitation')): true
+        - script:
+            content: >-
+              kubectl patch user e2e-jared --subresource=status --type=merge
+              -p '{"status":{"emailVerification":"Verified"}}'
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/invitations-redeemed.yaml
+
     - name: invoice-details-follow-the-arrangement
       description: |
         Invoice details are accepted when the onboarding bills by invoice, and
@@ -89,15 +115,26 @@ spec:
 
     - name: submitting-locks-the-submission
       description: |
-        The customer saves details, then submits. After that nothing in the
-        spec can change, and submitted can't be set back to false.
+        Submitting needs the organization's name and a billing contact. The
+        customer saves them, then submits, and CRM records the submission on
+        the onboarding. After that nothing in the spec can change, and
+        submitted can't be set back to false.
       try:
+        - patch:
+            file: resources/patch-submit.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'spec.billing.contactInfo')): true
+                  (contains($error, 'required to submit')): true
         - patch:
             file: resources/patch-details.yaml
         - patch:
             file: resources/patch-submit.yaml
         - assert:
             file: assertions/submission-submitted.yaml
+        - assert:
+            file: assertions/onboarding-submitted.yaml
         - patch:
             file: resources/patch-details-after-submit.yaml
             expect:

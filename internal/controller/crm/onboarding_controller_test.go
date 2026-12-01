@@ -27,6 +27,7 @@ const (
 	accessNamespace = "milo-system"
 	emailNamespace  = "milo-system"
 	staffUser       = "340583683847097153"
+	customerRole    = "crm.miloapis.com-onboarding-customer"
 )
 
 var now = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -47,12 +48,20 @@ func reconciler(t *testing.T, objs ...client.Object) (*OnboardingReconciler, cli
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
 		WithObjects(objs...).
-		WithStatusSubresource(&crmv1alpha1.OrganizationOnboarding{}, &crmv1alpha1.OnboardingInvitation{}, &crmv1alpha1.OnboardingSubmission{}).
+		WithStatusSubresource(&crmv1alpha1.OrganizationOnboarding{}, &crmv1alpha1.OnboardingInvitation{},
+			&crmv1alpha1.OnboardingSubmission{}, &crmv1alpha1.Person{}).
 		WithIndex(&crmv1alpha1.OnboardingInvitation{}, onboardingRefField, func(obj client.Object) []string {
 			return []string{obj.(*crmv1alpha1.OnboardingInvitation).Spec.OnboardingRef.Name}
 		}).
+		// The email indexes redemption registers on the manager.
+		WithIndex(&iamv1alpha1.User{}, userEmailIndex, func(obj client.Object) []string {
+			return []string{emailKey(obj.(*iamv1alpha1.User).Spec.Email)}
+		}).
+		WithIndex(&crmv1alpha1.OnboardingInvitation{}, invitationRecipientIndex, func(obj client.Object) []string {
+			return []string{emailKey(obj.(*crmv1alpha1.OnboardingInvitation).Spec.RecipientEmail)}
+		}).
 		Build()
-	return &OnboardingReconciler{Client: c, APIReader: c, InvitationTTL: ttl, AccessNamespace: accessNamespace,
+	return &OnboardingReconciler{Client: c, APIReader: c, InvitationTTL: ttl, AccessNamespace: accessNamespace, CustomerRole: customerRole,
 		EmailNamespace: emailNamespace, EmailTemplate: "crm.miloapis.com-onboarding-invitation", OnboardingURL: "https://cloud.example/onboarding/",
 		now: func() time.Time { return now }}, c
 }
