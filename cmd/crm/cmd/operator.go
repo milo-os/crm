@@ -152,6 +152,13 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				return fmt.Errorf("creating onboarding controller: %w", err)
 			}
 
+			if err = (&crmcontroller.PersonReconciler{
+				Client:    mgr.GetClient(),
+				APIReader: mgr.GetAPIReader(),
+			}).SetupWithManager(mgr); err != nil {
+				return fmt.Errorf("creating Person controller: %w", err)
+			}
+
 			if err = examplewebhookv1alpha1.SetupResourceWebhookWithManager(mgr); err != nil {
 				return fmt.Errorf("creating example Resource webhook: %w", err)
 			}

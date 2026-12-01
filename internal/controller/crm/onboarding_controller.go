@@ -48,11 +48,13 @@ const (
 // invitations.
 const onboardingRefField = "spec.onboardingRef.name"
 
-// Labels on the Emails CRM sends, so a change to an Email reconciles its
-// onboarding.
+// Annotations on the Emails CRM sends, naming the onboarding and invitation,
+// so a change to an Email reconciles its onboarding. They are annotations,
+// not labels, because a label value is limited to 63 characters and a CRM
+// name can be longer.
 const (
-	onboardingLabel = "crm.miloapis.com/onboarding"
-	invitationLabel = "crm.miloapis.com/invitation"
+	onboardingAnnotation = "crm.miloapis.com/onboarding"
+	invitationAnnotation = "crm.miloapis.com/invitation"
 )
 
 // OnboardingReconciler carries out what staff ask for on an onboarding. Staff
@@ -397,15 +399,18 @@ func (r *OnboardingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				}
 				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: invitation.Spec.OnboardingRef.Name}}}
 			})).
-		Watches(&notificationv1alpha1.Email{}, handler.EnqueueRequestsFromMapFunc(
-			func(_ context.Context, obj client.Object) []reconcile.Request {
-				onboarding := obj.GetLabels()[onboardingLabel]
-				if onboarding == "" {
-					return nil
-				}
-				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: onboarding}}}
-			})).
+		Watches(&notificationv1alpha1.Email{}, handler.EnqueueRequestsFromMapFunc(onboardingOfEmail)).
 		Complete(r)
+}
+
+// onboardingOfEmail maps an Email CRM sent to its onboarding, from the
+// Email's annotation. Other Emails map to nothing.
+func onboardingOfEmail(_ context.Context, obj client.Object) []reconcile.Request {
+	onboarding := obj.GetAnnotations()[onboardingAnnotation]
+	if onboarding == "" {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: onboarding}}}
 }
 
 // invitationState is an invitation read in this pass, and whether the pass

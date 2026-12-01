@@ -21,6 +21,8 @@ spec:
             file: resources/company.yaml
         - create:
             file: resources/person.yaml
+        - assert:
+            file: assertions/jared-dunn-has-finalizer.yaml
         - create:
             file: resources/opportunity.yaml
         - create:
