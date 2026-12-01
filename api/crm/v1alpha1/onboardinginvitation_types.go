@@ -13,8 +13,8 @@ import (
 type InvitationPhase string
 
 const (
-	// InvitationPhasePending is an invitation CRM created but hasn't
-	// delivered yet.
+	// InvitationPhasePending is an invitation staff created that CRM hasn't
+	// sent yet.
 	InvitationPhasePending InvitationPhase = "Pending"
 	// InvitationPhaseSent is an invitation delivered to the recipient and not
 	// yet redeemed.
@@ -26,19 +26,22 @@ const (
 	// InvitationPhaseExpired is an invitation whose link expired before it
 	// was redeemed. The onboarding keeps its progress.
 	InvitationPhaseExpired InvitationPhase = "Expired"
-	// InvitationPhaseRevoked is an invitation that no longer works because it
-	// was cancelled or replaced, or its onboarding was cancelled. The
-	// Revoked condition says which.
+	// InvitationPhaseRevoked is an invitation that no longer works because
+	// staff revoked it, a newer invitation superseded it, or its onboarding
+	// was cancelled. The Revoked condition says which.
 	InvitationPhaseRevoked InvitationPhase = "Revoked"
 )
 
-// OnboardingInvitationSpec is who the invitation is for, captured when it was
-// sent. CRM's send action fills it in when it creates the invitation; no
-// client sets it, and none of it can change afterwards. Everything CRM does
-// with the invitation is in status.
+// OnboardingInvitationSpec is who the invitation is for. Staff send an
+// onboarding by creating an invitation; resending or replacing the recipient
+// is creating another one, which supersedes the rest. Nothing but revoked can
+// change afterwards. Everything CRM does with the invitation is in status.
 //
 // The onboarding and Person must exist, and the Person must work for the
 // onboarding's Company.
+//
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.inviterRef) || (has(self.inviterRef) && self.inviterRef == oldSelf.inviterRef)",message="inviterRef can't be changed or removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.revoked) || !oldSelf.revoked || (has(self.revoked) && self.revoked)",message="a revoked invitation can't be restored; send a new one"
 type OnboardingInvitationSpec struct {
 	// OnboardingRef is the onboarding the invitation is for. It can't be
 	// changed. Resending or replacing an invitation continues the same
@@ -56,22 +59,39 @@ type OnboardingInvitationSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="personRef can't be changed"
 	PersonRef PersonReference `json:"personRef"`
 
-	// RecipientEmail is the Person's email when the invitation was sent. CRM
-	// copies it from the Person as it creates the invitation. It can't be
-	// changed, so changing the Person later never redirects an invitation
-	// already sent. Only a User whose verified email matches it can redeem
-	// the invitation.
+	// RecipientEmail is the Person's email when the invitation was sent. When
+	// staff leave it empty, CRM's defaulting webhook copies it from the
+	// Person; either way it must be the Person's email. It can't be changed,
+	// so changing the Person later never redirects an invitation already
+	// sent. Only a User whose verified email matches it can redeem the
+	// invitation.
 	//
-	// +kubebuilder:validation:Required
+	// +optional
 	// +kubebuilder:validation:MaxLength=254
 	// +kubebuilder:validation:XValidation:rule="self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')",message="must be an email address, such as jane@example.com"
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="recipientEmail can't be changed"
-	RecipientEmail string `json:"recipientEmail"`
+	RecipientEmail string `json:"recipientEmail,omitempty"`
+
+	// InviterRef is the staff User who sent the invitation. CRM's defaulting
+	// webhook records it from the authenticated request when the invitation is
+	// created, replacing anything the client sent, so it can't be forged. The
+	// User must exist. It can't be changed or removed.
+	//
+	// +optional
+	InviterRef *UserReference `json:"inviterRef,omitempty"`
+
+	// Revoked, when true, asks CRM to revoke the invitation: its recipient
+	// loses access, and the onboarding keeps its progress for a later
+	// invitation. It can't be set back to false. CRM records the result in
+	// status.phase.
+	//
+	// +optional
+	Revoked bool `json:"revoked,omitempty"`
 }
 
 // OnboardingInvitationStatus is what CRM has recorded about the invitation.
 // Only CRM writes it; staff roles can read it but not change it, so clients
-// can't set the inviter or claim a redemption.
+// can't claim a redemption.
 //
 // The invitation holds no link, credential, or anything else that grants
 // access to the onboarding. Access comes from IAM, which CRM grants to the
@@ -81,42 +101,25 @@ type OnboardingInvitationSpec struct {
 // agreement version, the redeeming User, and when. It belongs to this
 // recipient, so a replacement starts without it.
 //
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.inviterRef) || (has(self.inviterRef) && self.inviterRef == oldSelf.inviterRef)",message="inviterRef can't be changed or removed once set"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.redeemedUserRef) || (has(self.redeemedUserRef) && self.redeemedUserRef == oldSelf.redeemedUserRef)",message="redeemedUserRef can't be changed or removed once set"
 type OnboardingInvitationStatus struct {
 	// Phase is where the invitation is in its lifecycle. The conditions give
-	// the details, such as why it was revoked.
-	//
-	// TODO(#12, #13, #14): set by CRM when the invitation is sent, delivered,
-	// redeemed, expired, or revoked. Whether actions or the invitation
-	// controller write each phase is decided with the action API (#12).
+	// the details, such as why it was revoked. CRM's invitation controller
+	// sets it as it sends, expires, and revokes the invitation, and as the
+	// recipient redeems it (#14).
 	//
 	// +optional
 	Phase InvitationPhase `json:"phase,omitempty"`
 
-	// InviterRef is the staff User who sent the invitation, taken from the
-	// authenticated request, never from the request body. The User must
-	// exist. Once set, it can't be changed or removed.
-	//
-	// TODO(#13): when staff send the onboarding, CRM's webhook records the
-	// requester on it, and the controller copies that into this field.
-	//
-	// +optional
-	InviterRef *UserReference `json:"inviterRef,omitempty"`
-
-	// SentTime is when the invitation was sent.
-	//
-	// TODO(#13): set when CRM sends the invitation.
+	// SentTime is when CRM sent the invitation.
 	//
 	// +optional
 	SentTime *metav1.Time `json:"sentTime,omitempty"`
 
 	// ExpiresAt is when the invitation stops working if it hasn't been
-	// redeemed, seven days after it was sent. A redeemed invitation doesn't
-	// expire, and an expired one doesn't erase the onboarding's progress.
-	//
-	// TODO(#13): set by the send action. Whether a resend moves it or issues a
-	// new invitation is decided with the action API (#12).
+	// redeemed: seven days after it was sent, by default. A redeemed
+	// invitation doesn't expire, and an expired one doesn't erase the
+	// onboarding's progress. To re-invite, staff create a new invitation.
 	//
 	// +optional
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
@@ -157,12 +160,13 @@ type OnboardingInvitationStatus struct {
 }
 
 // OnboardingInvitation is one recipient's invitation to complete an
-// OrganizationOnboarding. CRM creates it when staff send the onboarding; staff
-// can view invitations but not create or change them. It is cluster-scoped and
-// visible only to Milo staff.
+// OrganizationOnboarding. Staff create it to send, resend, or replace; they
+// can revoke it but not change anything else. It is cluster-scoped and visible
+// only to Milo staff.
 //
 // An onboarding can have many invitations over time, one per send or
-// replacement, but only its status.currentInvitationRef can be used. List an
+// replacement. The newest live one is current (status.currentInvitationRef);
+// CRM revokes the older ones. List an
 // onboarding's or a Person's invitations with a field selector on
 // spec.onboardingRef.name or spec.personRef.name.
 //
@@ -175,6 +179,7 @@ type OnboardingInvitationStatus struct {
 // +kubebuilder:printcolumn:name="Person",type=string,JSONPath=`.spec.personRef.name`
 // +kubebuilder:printcolumn:name="Recipient",type=string,JSONPath=`.spec.recipientEmail`
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
+// +kubebuilder:printcolumn:name="Inviter",type=string,JSONPath=`.spec.inviterRef.name`,priority=1
 // +kubebuilder:printcolumn:name="Expires",type=date,JSONPath=`.status.expiresAt`
 // +kubebuilder:printcolumn:name="Redeemed By",type=string,JSONPath=`.status.redeemedUserRef.name`,priority=1
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`

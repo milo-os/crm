@@ -1,0 +1,19 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: aviato-onboarding-jared
+spec:
+  onboardingRef:
+    name: aviato-onboarding
+  personRef:
+    name: jared-dunn
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: aviato-invoiced-jared
+spec:
+  onboardingRef:
+    name: aviato-invoiced
+  personRef:
+    name: jared-dunn

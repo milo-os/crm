@@ -1,0 +1,8 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingSubmission
+metadata:
+  name: hoolixyz-onboarding-nelson
+  ownerReferences:
+    - apiVersion: crm.miloapis.com/v1alpha1
+      kind: OnboardingInvitation
+      name: hoolixyz-onboarding-nelson

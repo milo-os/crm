@@ -5,7 +5,5 @@ metadata:
 status:
   phase: Redeemed
   expiresAt: "2026-12-01T00:00:00Z"
-  inviterRef:
-    name: e2e-invitation-owner
   redeemedUserRef:
     name: e2e-richard

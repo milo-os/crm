@@ -26,3 +26,7 @@ spec:
     - crm.miloapis.com/onboardinginvitations.get
     - crm.miloapis.com/onboardinginvitations/status.get
     - crm.miloapis.com/onboardinginvitations.watch
+    - crm.miloapis.com/onboardingsubmissions.list
+    - crm.miloapis.com/onboardingsubmissions.get
+    - crm.miloapis.com/onboardingsubmissions/status.get
+    - crm.miloapis.com/onboardingsubmissions.watch

@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
-# ActivityPolicy for OnboardingInvitation (crm.miloapis.com). CRM creates and
-# changes invitations through its send, resend, replace, and cancel actions,
-# so most writes come from the CRM service and are excluded. These rules cover
-# a person changing an invitation directly, such as a platform operator.
-# Sending and redeeming are summarized once the actions exist.
+# ActivityPolicy for OnboardingInvitation (crm.miloapis.com). Staff send,
+# resend, and replace an onboarding by creating an invitation, and revoke it by
+# updating it. CRM's own writes (status, and deleting a deleted Person's
+# invitations) come from the CRM service and are excluded.
 #
 # Design principles:
 # - Name the invitation, never its recipient email, so emails stay out of the
@@ -23,14 +22,16 @@ spec:
     kind: OnboardingInvitation
 
   auditRules:
-    # "alice@example.com created invitation acme-jane"
+    # Creating an invitation sends it. The summary names the onboarding and the
+    # Person, never the recipient's email.
+    # "alice@example.com sent invitation acme-jane for onboarding acme-onboarding to jane-smith"
     - name: create
-      match: "!audit.user.username.startsWith('system:') && audit.verb == 'create' && has(audit.responseObject) && has(audit.responseObject.metadata) && has(audit.responseObject.metadata.name) && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
-      summary: "{{ actor }} created invitation {{ link(audit.responseObject.metadata.name, audit.objectRef) }}"
+      match: "!audit.user.username.startsWith('system:') && audit.verb == 'create' && has(audit.responseObject) && has(audit.responseObject.metadata) && has(audit.responseObject.metadata.name) && has(audit.responseObject.spec) && has(audit.responseObject.spec.onboardingRef) && has(audit.responseObject.spec.onboardingRef.name) && has(audit.responseObject.spec.personRef) && has(audit.responseObject.spec.personRef.name) && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
+      summary: "{{ actor }} sent invitation {{ link(audit.responseObject.metadata.name, audit.objectRef) }} for onboarding {{ audit.responseObject.spec.onboardingRef.name }} to {{ audit.responseObject.spec.personRef.name }}"
 
     - name: create-fallback
       match: "!audit.user.username.startsWith('system:') && audit.verb == 'create' && has(audit.responseStatus.code) && audit.responseStatus.code >= 200 && audit.responseStatus.code < 300 && !(has(audit.requestURI) && audit.requestURI.contains('dryRun='))"
-      summary: "{{ actor }} created an invitation"
+      summary: "{{ actor }} sent an invitation"
 
     # "alice@example.com updated invitation acme-jane"
     - name: update

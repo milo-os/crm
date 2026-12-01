@@ -10,8 +10,8 @@ spec:
     - The payment arrangement defaults to Card, and only supported currencies
       and arrangements are accepted.
     - The Company and Opportunity can't be changed.
-    - Once sent, the payment arrangement can't change; once submitted,
-      completed, or cancelled, nothing in the spec can.
+    - Once sent, the details and billing can't change, only cancelled can;
+      once submitted, completed, or cancelled, nothing in the spec can.
     - Progress is status: clients can't set it with the spec, and CRM's status
       writes are validated.
     - Invalid drafts are rejected with clear messages.
@@ -82,6 +82,8 @@ spec:
               (contains($stderr, 'Unsupported value')): true
         - create:
             file: resources/person.yaml
+        - assert:
+            file: assertions/gavin-belson-has-finalizer.yaml
         - create:
             file: resources/invitation.yaml
         - create:
@@ -319,10 +321,11 @@ spec:
                   (contains($error, 'spec.opportunityRef.name')): true
                   (contains($error, 'Opportunity is with Company "endframe"')): true
 
-    - name: sent-onboarding-keeps-its-terms
+    - name: sent-onboarding-is-locked
       description: |
-        Once an onboarding is sent, its payment arrangement (and currency)
-        can't change: they are what sales agreed. Its other details still can.
+        Once an onboarding is sent, its details and billing can't change: the
+        customer corrects them in their submission. Staff can still cancel it,
+        and a cancelled onboarding can't be reopened.
       try:
         - create:
             file: resources/sent-onboarding.yaml
@@ -337,12 +340,25 @@ spec:
             expect:
               - check:
                   ($error != null): true
-                  (contains($error, 'spec.billing.paymentArrangement')): true
-                  (contains($error, 'be changed once the onboarding is sent')): true
+                  (contains($error, 'details and billing')): true
         - patch:
             file: resources/patch-sent-onboarding-details.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'details and billing')): true
+        - patch:
+            file: resources/patch-sent-onboarding-cancel.yaml
         - assert:
-            file: assertions/sent-onboarding-updated.yaml
+            file: assertions/sent-onboarding-cancelled.yaml
+        - error:
+            file: resources/patch-sent-onboarding-details.yaml
+        - patch:
+            file: resources/patch-sent-onboarding-uncancel.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'be reopened')): true
 
     - name: finished-onboarding-is-locked
       description: |

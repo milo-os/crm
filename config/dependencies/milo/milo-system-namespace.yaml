@@ -1,0 +1,5 @@
+# On the Milo control plane this namespace already exists.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: milo-system

@@ -1,0 +1,8 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingSubmission
+metadata:
+  name: aviato-onboarding-jared
+  ownerReferences:
+    - apiVersion: crm.miloapis.com/v1alpha1
+      kind: OnboardingInvitation
+      name: aviato-onboarding-jared

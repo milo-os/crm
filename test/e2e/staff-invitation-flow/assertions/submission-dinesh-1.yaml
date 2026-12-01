@@ -1,0 +1,22 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingSubmission
+metadata:
+  name: eklow-onboarding-dinesh-1
+  ownerReferences:
+    - apiVersion: crm.miloapis.com/v1alpha1
+      kind: OnboardingInvitation
+      name: eklow-onboarding-dinesh-1
+spec:
+  onboardingRef:
+    name: eklow-onboarding
+  invitationRef:
+    name: eklow-onboarding-dinesh-1
+  organizationDetails:
+    displayName: Eklow
+status:
+  terms:
+    companyRef:
+      name: eklow-labs
+    billing:
+      currency: USD
+      paymentArrangement: Card

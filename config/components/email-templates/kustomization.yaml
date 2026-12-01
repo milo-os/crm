@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# The email templates CRM sends with. They are applied to the Milo control
+# plane on the deploy side, like the activity policies: Milo's notification
+# service renders and delivers the Emails CRM creates. They are not part of the
+# dev overlay, because test-infra doesn't run Milo's email service.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - onboarding-invitation.yaml

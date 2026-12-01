@@ -1,0 +1,7 @@
+# CRM names bindings after the invitation's UID, so this matches by label.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: PolicyBinding
+metadata:
+  namespace: milo-system
+  labels:
+    crm.miloapis.com/invitation: eklow-onboarding-dinesh-1

@@ -1,0 +1,9 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingSubmission
+metadata:
+  name: aviato-misnamed
+spec:
+  onboardingRef:
+    name: aviato-onboarding
+  invitationRef:
+    name: aviato-onboarding-jared

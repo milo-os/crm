@@ -1,15 +1,15 @@
-# Jane's invitation to complete the acme-onboarding. CRM creates invitations
-# when staff send an onboarding; staff can view them but not create or change
-# them. The spec is who it's for; CRM records everything it does with the
-# invitation in status: phase, inviter, expiry, and redemption. The invitation
-# never holds the link or anything that could be used as one.
+# Jane's invitation to complete the acme-onboarding. Staff send an onboarding by
+# creating an invitation; CRM records the inviter from the request, copies
+# Jane's email when recipientEmail is left out, and creates her submission. The
+# spec is who it's for; CRM records what it does with the invitation in status:
+# phase, expiry, and redemption. The invitation never holds the link or
+# anything that could be used as one.
 apiVersion: crm.miloapis.com/v1alpha1
 kind: OnboardingInvitation
 metadata:
-  name: acme-jane
+  name: acme-onboarding-jane
 spec:
   onboardingRef:
     name: acme-onboarding
   personRef:
     name: jane-smith
-  recipientEmail: jane@acme.example

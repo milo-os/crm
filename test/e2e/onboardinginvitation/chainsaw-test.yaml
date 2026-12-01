@@ -7,9 +7,12 @@ spec:
   description: |
     Tests the OnboardingInvitation resource definition against a real API server:
     - An invitation can be created, read, and deleted.
-    - The onboarding, Person, and recipient email can't be changed.
-    - The phase, expiry, inviter, and redemption are status: clients can't set
-      them with the spec, and CRM's status writes are validated.
+    - The onboarding, Person, and recipient email can't be changed; the
+      recipient email defaults to the Person's.
+    - The inviter is recorded from the requesting User, never from the request.
+    - Revoking can't be undone.
+    - The phase, expiry, and redemption are status: clients can't set them with
+      the spec, and CRM's status writes are validated.
     - Invalid invitations are rejected with clear messages.
 
   steps:
@@ -22,6 +25,8 @@ spec:
             file: resources/company.yaml
         - create:
             file: resources/person.yaml
+        - assert:
+            file: assertions/richard-hendricks-has-finalizer.yaml
         - create:
             file: resources/opportunity.yaml
         - create:
@@ -77,13 +82,15 @@ spec:
         - assert:
             file: assertions/invitation.yaml
 
-    - name: inviter-and-redemption-are-status
+    - name: inviter-and-redemption
       description: |
-        Status sent with the spec on create is dropped, so clients can't set
-        the inviter or claim a redemption. Status written through the status
-        subresource, as CRM does, is validated: the inviter must exist, and
-        whoever redeemed it must be a User whose verified email is the
-        recipient email. Once set, neither can be changed or removed.
+        The inviter is recorded from the requesting User, never from the
+        request: this test's requests have no User, so the inviter the client
+        sends is removed. Status sent with the spec on create is dropped, so
+        clients can't claim a redemption. Status written through the status
+        subresource, as CRM does, is validated: whoever redeemed it must be a
+        User whose verified email is the recipient email, and once set they
+        can't be changed or removed.
       try:
         - create:
             file: resources/invitation-with-status-on-create.yaml
@@ -103,14 +110,6 @@ spec:
             check:
               ($error != null): true
               (contains($stderr, 'Unsupported value')): true
-        - script:
-            content: >-
-              kubectl patch onboardinginvitation status-on-create --subresource=status --type=merge
-              -p '{"status":{"inviterRef":{"name":"e2e-nobody"}}}'
-            check:
-              ($error != null): true
-              (contains($stderr, 'status.inviterRef.name')): true
-              (contains($stderr, 'User not found')): true
         - script:
             content: >-
               kubectl patch onboardinginvitation status-on-create --subresource=status --type=merge
@@ -137,7 +136,7 @@ spec:
         - script:
             content: >-
               kubectl patch onboardinginvitation status-on-create --subresource=status --type=merge
-              -p '{"status":{"phase":"Redeemed","expiresAt":"2026-12-01T00:00:00Z","inviterRef":{"name":"e2e-invitation-owner"},"redeemedUserRef":{"name":"e2e-richard"}}}'
+              -p '{"status":{"phase":"Redeemed","expiresAt":"2026-12-01T00:00:00Z","redeemedUserRef":{"name":"e2e-richard"}}}'
             check:
               ($error == null): true
         - assert:
@@ -149,15 +148,27 @@ spec:
             check:
               ($error != null): true
               (contains($stderr, 'redeemedUserRef can')): true
-        - script:
-            content: >-
-              kubectl patch onboardinginvitation status-on-create --subresource=status --type=merge
-              -p '{"status":{"inviterRef":null}}'
-            check:
-              ($error != null): true
-              (contains($stderr, 'inviterRef can')): true
         - assert:
             file: assertions/invitation-redeemed.yaml
+
+    - name: recipient-email-and-revoke
+      description: |
+        An invitation created without a recipient email gets its Person's.
+        Staff revoke an invitation with spec.revoked, which can't be undone.
+      try:
+        - create:
+            file: resources/invitation-without-email.yaml
+        - assert:
+            file: assertions/invitation-without-email.yaml
+        - patch:
+            file: resources/patch-revoke.yaml
+        - patch:
+            file: resources/patch-unrevoke.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'revoked invitation')): true
+                  (contains($error, 'be restored')): true
 
     - name: reject-invalid-invitations
       description: Missing and malformed fields are rejected on create.
@@ -189,12 +200,6 @@ spec:
                   (contains($error, 'spec.personRef.name')): true
                   (contains($error, 'must be a valid Person name')): true
         - create:
-            file: resources/invitation-missing-recipient-email.yaml
-            expect:
-              - check:
-                  ($error != null): true
-                  "(contains($error, 'spec.recipientEmail: Required value'))": true
-        - create:
             file: resources/invitation-invalid-recipient-email.yaml
             expect:
               - check:
@@ -209,6 +214,8 @@ spec:
             file: resources/other-company.yaml
         - create:
             file: resources/other-person.yaml
+        - assert:
+            file: assertions/jian-yang-has-finalizer.yaml
         - create:
             file: resources/invitation-unknown-onboarding.yaml
             expect:

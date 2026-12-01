@@ -1,0 +1,114 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kyverno/chainsaw/main/.schemas/json/test-chainsaw-v1alpha1.json
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: onboardingsubmission
+spec:
+  description: |
+    Tests the OnboardingSubmission resource definition against a real API server:
+    - A submission is named after its invitation and owned by it.
+    - Its invitation must exist and be for its onboarding.
+    - Invoice details are only accepted when the onboarding bills by invoice.
+    - Its references can't change, and submitting locks it for good.
+
+  steps:
+    - name: setup
+      description: An onboarding billed by card and one billed by invoice, each with an invitation.
+      try:
+        - create:
+            file: resources/owner.yaml
+        - create:
+            file: resources/company.yaml
+        - create:
+            file: resources/person.yaml
+        - assert:
+            file: assertions/jared-dunn-has-finalizer.yaml
+        - create:
+            file: resources/opportunity.yaml
+        - create:
+            file: resources/onboardings.yaml
+        - create:
+            file: resources/invitations.yaml
+
+    - name: submission-belongs-to-its-invitation
+      description: A submission named after its invitation is accepted and owned by it.
+      try:
+        - apply:
+            file: resources/submission.yaml
+        - assert:
+            file: assertions/submission-owned.yaml
+
+    - name: reject-invalid-submissions
+      description: |
+        A submission must be named after an existing invitation of its
+        onboarding, and its references can't change.
+      try:
+        - create:
+            file: resources/submission-misnamed.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'metadata.name')): true
+                  (contains($error, 'must be the invitation')): true
+        - create:
+            file: resources/submission-other-onboarding.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'spec.invitationRef.name')): true
+                  (contains($error, 'is for onboarding')): true
+        - create:
+            file: resources/submission-unknown-invitation.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'OnboardingInvitation not found')): true
+        - patch:
+            file: resources/patch-onboarding-ref.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'onboardingRef can')): true
+
+    - name: invoice-details-follow-the-arrangement
+      description: |
+        Invoice details are accepted when the onboarding bills by invoice, and
+        rejected when it bills by card.
+      try:
+        - apply:
+            file: resources/submission-invoiced.yaml
+        - assert:
+            file: assertions/submission-invoiced.yaml
+        - patch:
+            file: resources/patch-invoice-on-card.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'spec.billing.invoice')): true
+                  (contains($error, 'payment arrangement is Invoice')): true
+
+    - name: submitting-locks-the-submission
+      description: |
+        The customer saves details, then submits. After that nothing in the
+        spec can change, and submitted can't be set back to false.
+      try:
+        - patch:
+            file: resources/patch-details.yaml
+        - patch:
+            file: resources/patch-submit.yaml
+        - assert:
+            file: assertions/submission-submitted.yaml
+        - patch:
+            file: resources/patch-details-after-submit.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'the submission was submitted')): true
+        - patch:
+            file: resources/patch-unsubmit.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'the submission was submitted')): true
+        - assert:
+            file: assertions/submission-submitted.yaml

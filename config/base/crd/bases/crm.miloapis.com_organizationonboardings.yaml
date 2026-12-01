@@ -66,18 +66,25 @@ spec:
             type: object
           spec:
             description: |-
-              OrganizationOnboardingSpec is what staff prepare, and the customer later
-              completes, to set up one organization.
+              OrganizationOnboardingSpec is what staff prepare to set up one
+              organization. Only staff write it; the customer completes the details in
+              their OnboardingSubmission, which CRM seeds from this spec.
 
-              IAM decides who can change it: staff, and once invited, the customer. The
-              Company and Opportunity never change; once the onboarding is sent, the
-              currency and payment arrangement can't change either; and once it is
-              submitted or cancelled, nothing in the spec can, so CRM sets up exactly
-              what was submitted.
+              The Company and Opportunity never change. Once the onboarding is sent, its
+              details and billing are locked too, and only cancelled can still be set:
+              the customer makes any corrections in their submission. Once it is
+              submitted, completed, or cancelled, nothing in the spec can change.
             properties:
               billing:
                 description: Billing is how the organization will be billed.
                 properties:
+                  agreementReference:
+                    description: |-
+                      AgreementReference identifies the signed MSA or order form invoices
+                      follow, when the arrangement is Invoice. Without one, the standard terms
+                      of service apply. It can't be changed once the onboarding is sent.
+                    maxLength: 128
+                    type: string
                   contactInfo:
                     description: |-
                       ContactInfo is the billing contact and the address invoices are issued
@@ -162,11 +169,9 @@ spec:
                     type: string
                   invoice:
                     description: |-
-                      Invoice holds details for invoices when paymentArrangement is Invoice.
-                      CRM sets them on the Invoice BillingArrangement it creates. Billing's
-                      standard terms always apply; custom terms are out of scope.
-
-                      details, or only staff before sending.
+                      Invoice holds details for invoices, when the payment arrangement is
+                      Invoice. CRM sets them on the Invoice BillingArrangement it creates.
+                      Billing's standard terms always apply; custom terms are out of scope.
                     properties:
                       accountsPayableEmail:
                         description: |-
@@ -177,12 +182,6 @@ spec:
                         x-kubernetes-validations:
                         - message: must be an email address, such as jane@example.com
                           rule: self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')
-                      agreementReference:
-                        description: |-
-                          AgreementReference identifies a signed MSA or order form. Without one,
-                          the standard terms of service apply.
-                        maxLength: 128
-                        type: string
                       purchaseOrderNumber:
                         description: |-
                           PurchaseOrderNumber is the customer's purchase order number, printed
@@ -243,6 +242,17 @@ spec:
                 - message: invoice details can only be set when paymentArrangement
                     is Invoice
                   rule: '!has(self.invoice) || self.paymentArrangement == ''Invoice'''
+                - message: an agreement reference can only be set when paymentArrangement
+                    is Invoice
+                  rule: '!has(self.agreementReference) || self.paymentArrangement
+                    == ''Invoice'''
+              cancelled:
+                description: |-
+                  Cancelled, when true, asks CRM to cancel the onboarding: it revokes
+                  every invitation and moves the onboarding to Cancelled, which is final.
+                  It can't be set back to false, or set once the onboarding is
+                  submitted. The onboarding is kept as a record.
+                type: boolean
               companyRef:
                 description: |-
                   CompanyRef is the Company the organization is for. It can't be changed.
@@ -289,8 +299,9 @@ spec:
                   rule: self == oldSelf
               organizationDetails:
                 description: |-
-                  OrganizationDetails are the details of the organization to create.
-                  Staff fill in what they know; the customer completes the rest.
+                  OrganizationDetails are the details of the organization to create, as
+                  staff prepare them. The customer completes and corrects them in their
+                  submission.
                 properties:
                   contactInfo:
                     description: ContactInfo is who the organization is and how to
@@ -362,16 +373,17 @@ spec:
             - companyRef
             - opportunityRef
             type: object
+            x-kubernetes-validations:
+            - message: a cancelled onboarding can't be reopened; start a new onboarding
+              rule: '!has(oldSelf.cancelled) || !oldSelf.cancelled || (has(self.cancelled)
+                && self.cancelled)'
           status:
             description: |-
               OrganizationOnboardingStatus is the onboarding's progress, written only by
               CRM. Staff roles can read it but not change it, so clients can't set
               completion state. Fields may change once the action API is built.
 
-              authenticated User, and when. It belongs to the recipient, not to the
-              reusable organization details, so a replacement recipient starts without
-              it; it likely lives on the OnboardingInvitation (#10). The agreements and
-              their versions are identified in #14.
+              agreement versions they accepted.
 
               The links to what the onboarding created can't be changed or removed once
               set; currentInvitationRef can, since a resend or replacement moves it.
@@ -467,11 +479,12 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               currentInvitationRef:
-                description: |
+                description: |-
                   CurrentInvitationRef is the onboarding's one current invitation. Only
                   this invitation can be redeemed or used; a resend or replacement moves
                   it, so older links stop working. The invitation must exist and be for
                   this onboarding.
+                  CRM sets it to the newest live invitation.
                 properties:
                   name:
                     description: Name is the OnboardingInvitation's name.
@@ -488,11 +501,11 @@ spec:
                 type: object
               invoiceAuthorization:
                 description: |-
-                  InvoiceAuthorization records the staff User who chose Invoice billing
-                  and when. It is the evidence that invoicing was authorized; a
-                  customer can't grant it.
-
-                  User when the payment arrangement is Invoice.
+                  InvoiceAuthorization records the staff User who authorized Invoice
+                  billing and when. It is the evidence that invoicing was authorized; a
+                  customer can't grant it. When CRM first sends an onboarding whose
+                  payment arrangement is Invoice, it records the invitation's inviter
+                  here: sending is when staff commit to the terms, which lock then.
                 properties:
                   time:
                     description: Time is when invoicing was authorized.
@@ -547,9 +560,9 @@ spec:
               phase:
                 description: |-
                   Phase is where the onboarding is in its lifecycle. An onboarding with
-                  no phase yet is a draft.
-
-                  actions, and by completion.
+                  no phase yet is a draft. CRM's invitation controller moves it to
+                  Invited when the first invitation is sent and to Cancelled when staff
+                  cancel it; redemption (#14) and completion (#16) move it further.
                 enum:
                 - Draft
                 - Invited
@@ -570,16 +583,13 @@ spec:
         - spec
         type: object
         x-kubernetes-validations:
-        - fieldPath: .spec.billing.currency
-          message: currency can't be changed once the onboarding is sent; start a
-            new onboarding
+        - fieldPath: .spec
+          message: the onboarding was sent; its details and billing can't be changed.
+            The customer corrects them in their submission
           rule: '!has(oldSelf.status) || !has(oldSelf.status.phase) || oldSelf.status.phase
-            == ''Draft'' || self.spec.billing.currency == oldSelf.spec.billing.currency'
-        - fieldPath: .spec.billing.paymentArrangement
-          message: paymentArrangement can't be changed once the onboarding is sent;
-            start a new onboarding
-          rule: '!has(oldSelf.status) || !has(oldSelf.status.phase) || oldSelf.status.phase
-            == ''Draft'' || self.spec.billing.paymentArrangement == oldSelf.spec.billing.paymentArrangement'
+            == ''Draft'' || (has(self.spec.organizationDetails) == has(oldSelf.spec.organizationDetails)
+            && (!has(self.spec.organizationDetails) || self.spec.organizationDetails
+            == oldSelf.spec.organizationDetails) && self.spec.billing == oldSelf.spec.billing)'
         - fieldPath: .spec
           message: the onboarding was submitted or cancelled; its details can't be
             changed

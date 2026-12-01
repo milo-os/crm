@@ -60,14 +60,16 @@ const (
 	PaymentArrangementInvoice PaymentArrangement = "Invoice"
 )
 
-// OrganizationOnboardingSpec is what staff prepare, and the customer later
-// completes, to set up one organization.
+// OrganizationOnboardingSpec is what staff prepare to set up one
+// organization. Only staff write it; the customer completes the details in
+// their OnboardingSubmission, which CRM seeds from this spec.
 //
-// IAM decides who can change it: staff, and once invited, the customer. The
-// Company and Opportunity never change; once the onboarding is sent, the
-// currency and payment arrangement can't change either; and once it is
-// submitted or cancelled, nothing in the spec can, so CRM sets up exactly
-// what was submitted.
+// The Company and Opportunity never change. Once the onboarding is sent, its
+// details and billing are locked too, and only cancelled can still be set:
+// the customer makes any corrections in their submission. Once it is
+// submitted, completed, or cancelled, nothing in the spec can change.
+//
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.cancelled) || !oldSelf.cancelled || (has(self.cancelled) && self.cancelled)",message="a cancelled onboarding can't be reopened; start a new onboarding"
 type OrganizationOnboardingSpec struct {
 	// CompanyRef is the Company the organization is for. It can't be changed.
 	// The Company must exist. The Company owns the onboarding: deleting the
@@ -86,8 +88,9 @@ type OrganizationOnboardingSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="opportunityRef can't be changed"
 	OpportunityRef OpportunityReference `json:"opportunityRef"`
 
-	// OrganizationDetails are the details of the organization to create.
-	// Staff fill in what they know; the customer completes the rest.
+	// OrganizationDetails are the details of the organization to create, as
+	// staff prepare them. The customer completes and corrects them in their
+	// submission.
 	//
 	// +optional
 	OrganizationDetails *OnboardingOrganizationDetails `json:"organizationDetails,omitempty"`
@@ -96,6 +99,14 @@ type OrganizationOnboardingSpec struct {
 	//
 	// +kubebuilder:validation:Required
 	Billing OnboardingBilling `json:"billing"`
+
+	// Cancelled, when true, asks CRM to cancel the onboarding: it revokes
+	// every invitation and moves the onboarding to Cancelled, which is final.
+	// It can't be set back to false, or set once the onboarding is
+	// submitted. The onboarding is kept as a record.
+	//
+	// +optional
+	Cancelled bool `json:"cancelled,omitempty"`
 }
 
 // OnboardingOrganizationDetails are the details CRM sets on the Milo
@@ -118,12 +129,21 @@ type OnboardingOrganizationDetails struct {
 	ContactInfo *OnboardingContactInfo `json:"contactInfo,omitempty"`
 }
 
-// OnboardingBilling is the billing for the organization: the currency and
-// payment arrangement staff choose, the billing contact, tax registrations,
-// and invoice details.
+// OnboardingBilling is the billing for the organization: the terms staff
+// agree with the customer, and the details the customer completes.
 //
 // +kubebuilder:validation:XValidation:rule="!has(self.invoice) || self.paymentArrangement == 'Invoice'",message="invoice details can only be set when paymentArrangement is Invoice"
 type OnboardingBilling struct {
+	OnboardingBillingTerms   `json:",inline"`
+	OnboardingBillingDetails `json:",inline"`
+}
+
+// OnboardingBillingTerms are the billing terms staff agree with the customer.
+// They can't be changed once the onboarding is sent; the customer accepts
+// them, as recorded in their submission's status.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.agreementReference) || self.paymentArrangement == 'Invoice'",message="an agreement reference can only be set when paymentArrangement is Invoice"
+type OnboardingBillingTerms struct {
 	// Currency is the billing account's currency. Staff choose it, and it
 	// can't be changed once the onboarding is sent. Billing only bills in USD
 	// today; more currencies are added here when Billing supports them.
@@ -139,6 +159,18 @@ type OnboardingBilling struct {
 	// +kubebuilder:default=Card
 	PaymentArrangement PaymentArrangement `json:"paymentArrangement,omitempty"`
 
+	// AgreementReference identifies the signed MSA or order form invoices
+	// follow, when the arrangement is Invoice. Without one, the standard terms
+	// of service apply. It can't be changed once the onboarding is sent.
+	//
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	AgreementReference string `json:"agreementReference,omitempty"`
+}
+
+// OnboardingBillingDetails are the billing details staff prepare and the
+// customer completes and corrects in their submission.
+type OnboardingBillingDetails struct {
 	// ContactInfo is the billing contact and the address invoices are issued
 	// to. It follows the BillingAccount's contactInfo
 	// (billing.miloapis.com). CRM never stores payment credentials.
@@ -156,12 +188,9 @@ type OnboardingBilling struct {
 	// +kubebuilder:validation:MaxItems=10
 	TaxIDs []TaxID `json:"taxIds,omitempty"`
 
-	// Invoice holds details for invoices when paymentArrangement is Invoice.
-	// CRM sets them on the Invoice BillingArrangement it creates. Billing's
-	// standard terms always apply; custom terms are out of scope.
-	//
-	// TODO(#14): decide whether the customer can correct these when saving
-	// details, or only staff before sending.
+	// Invoice holds details for invoices, when the payment arrangement is
+	// Invoice. CRM sets them on the Invoice BillingArrangement it creates.
+	// Billing's standard terms always apply; custom terms are out of scope.
 	//
 	// +optional
 	Invoice *OnboardingInvoiceDetails `json:"invoice,omitempty"`
@@ -196,13 +225,6 @@ type OnboardingInvoiceDetails struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=64
 	PurchaseOrderNumber string `json:"purchaseOrderNumber,omitempty"`
-
-	// AgreementReference identifies a signed MSA or order form. Without one,
-	// the standard terms of service apply.
-	//
-	// +optional
-	// +kubebuilder:validation:MaxLength=128
-	AgreementReference string `json:"agreementReference,omitempty"`
 
 	// AccountsPayableEmail receives invoices in addition to the billing
 	// contact.
@@ -332,11 +354,8 @@ type PostalAddress struct {
 // CRM. Staff roles can read it but not change it, so clients can't set
 // completion state. Fields may change once the action API is built.
 //
-// TODO(#14): record agreement acceptance: which agreement version, the
-// authenticated User, and when. It belongs to the recipient, not to the
-// reusable organization details, so a replacement recipient starts without
-// it; it likely lives on the OnboardingInvitation (#10). The agreements and
-// their versions are identified in #14.
+// TODO(#14): record the submission, who submitted it, when, and the
+// agreement versions they accepted.
 //
 // The links to what the onboarding created can't be changed or removed once
 // set; currentInvitationRef can, since a resend or replacement moves it.
@@ -345,10 +364,9 @@ type PostalAddress struct {
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.billingAccountRef) || (has(self.billingAccountRef) && self.billingAccountRef == oldSelf.billingAccountRef)",message="billingAccountRef can't be changed or removed once set"
 type OrganizationOnboardingStatus struct {
 	// Phase is where the onboarding is in its lifecycle. An onboarding with
-	// no phase yet is a draft.
-	//
-	// TODO(#13, #14, #16): set by the send, redeem, submit, and cancel
-	// actions, and by completion.
+	// no phase yet is a draft. CRM's invitation controller moves it to
+	// Invited when the first invitation is sent and to Cancelled when staff
+	// cancel it; redemption (#14) and completion (#16) move it further.
 	//
 	// +optional
 	Phase OnboardingPhase `json:"phase,omitempty"`
@@ -357,18 +375,16 @@ type OrganizationOnboardingStatus struct {
 	// this invitation can be redeemed or used; a resend or replacement moves
 	// it, so older links stop working. The invitation must exist and be for
 	// this onboarding.
-	//
-	// TODO(#13): set by the send, resend, and replace actions.
+	// CRM sets it to the newest live invitation.
 	//
 	// +optional
 	CurrentInvitationRef *OnboardingInvitationReference `json:"currentInvitationRef,omitempty"`
 
-	// InvoiceAuthorization records the staff User who chose Invoice billing
-	// and when. It is the evidence that invoicing was authorized; a
-	// customer can't grant it.
-	//
-	// TODO(#13): recorded by the send action from the authenticated staff
-	// User when the payment arrangement is Invoice.
+	// InvoiceAuthorization records the staff User who authorized Invoice
+	// billing and when. It is the evidence that invoicing was authorized; a
+	// customer can't grant it. When CRM first sends an onboarding whose
+	// payment arrangement is Invoice, it records the invitation's inviter
+	// here: sending is when staff commit to the terms, which lock then.
 	//
 	// +optional
 	InvoiceAuthorization *InvoiceAuthorization `json:"invoiceAuthorization,omitempty"`
@@ -446,8 +462,7 @@ type InvoiceAuthorization struct {
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Currency",type=string,JSONPath=`.spec.billing.currency`
 // +kubebuilder:printcolumn:name="Payment",type=string,JSONPath=`.spec.billing.paymentArrangement`
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.status) || !has(oldSelf.status.phase) || oldSelf.status.phase == 'Draft' || self.spec.billing.currency == oldSelf.spec.billing.currency",message="currency can't be changed once the onboarding is sent; start a new onboarding",fieldPath=".spec.billing.currency"
-// +kubebuilder:validation:XValidation:rule="!has(oldSelf.status) || !has(oldSelf.status.phase) || oldSelf.status.phase == 'Draft' || self.spec.billing.paymentArrangement == oldSelf.spec.billing.paymentArrangement",message="paymentArrangement can't be changed once the onboarding is sent; start a new onboarding",fieldPath=".spec.billing.paymentArrangement"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.status) || !has(oldSelf.status.phase) || oldSelf.status.phase == 'Draft' || (has(self.spec.organizationDetails) == has(oldSelf.spec.organizationDetails) && (!has(self.spec.organizationDetails) || self.spec.organizationDetails == oldSelf.spec.organizationDetails) && self.spec.billing == oldSelf.spec.billing)",message="the onboarding was sent; its details and billing can't be changed. The customer corrects them in their submission",fieldPath=".spec"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.status) || !has(oldSelf.status.phase) || !(oldSelf.status.phase in ['Completing', 'Complete', 'Cancelled']) || self.spec == oldSelf.spec",message="the onboarding was submitted or cancelled; its details can't be changed",fieldPath=".spec"
 // +kubebuilder:printcolumn:name="Organization",type=string,JSONPath=`.status.organizationRef.name`,priority=1
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`

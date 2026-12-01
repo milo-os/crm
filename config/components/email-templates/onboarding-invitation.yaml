@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# The email CRM sends when staff send an onboarding invitation. The link only
+# names the recipient's submission; it grants nothing. The recipient gets
+# access by signing in with this email address, verified.
+apiVersion: notification.miloapis.com/v1alpha1
+kind: EmailTemplate
+metadata:
+  name: crm.miloapis.com-onboarding-invitation
+spec:
+  subject: "Set up {{.OrganizationDisplayName}} on Datum"
+  textBody: |
+    Hi {{.RecipientName}},
+
+    {{.InviterName}} invited you to set up {{.OrganizationDisplayName}} on Datum.
+    Review the details, correct anything that's wrong, and submit:
+
+    {{.OnboardingURL}}
+
+    Sign in or create an account with this email address. The invitation
+    expires on {{.ExpiresAt}}.
+  htmlBody: |
+    <p>Hi {{.RecipientName}},</p>
+    <p>{{.InviterName}} invited you to set up {{.OrganizationDisplayName}} on Datum.
+    Review the details, correct anything that's wrong, and submit.</p>
+    <p><a href="{{.OnboardingURL}}">Set up {{.OrganizationDisplayName}}</a></p>
+    <p>Sign in or create an account with this email address. The invitation
+    expires on {{.ExpiresAt}}.</p>
+  variables:
+    - name: RecipientName
+      required: true
+      type: string
+    - name: OrganizationDisplayName
+      required: true
+      type: string
+    - name: InviterName
+      required: true
+      type: string
+    - name: OnboardingURL
+      required: true
+      type: url
+    - name: ExpiresAt
+      required: true
+      type: string

@@ -1,0 +1,11 @@
+# CRM creates this when it sends the invitation; applying it here makes the
+# suite work with or without CRM's controller running.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingSubmission
+metadata:
+  name: hoolixyz-onboarding-nelson
+spec:
+  onboardingRef:
+    name: hoolixyz-onboarding
+  invitationRef:
+    name: hoolixyz-onboarding-nelson

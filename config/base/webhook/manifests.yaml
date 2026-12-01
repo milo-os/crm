@@ -29,6 +29,25 @@ webhooks:
     service:
       name: crm-webhook
       namespace: system
+      path: /mutate-crm-miloapis-com-v1alpha1-onboardingsubmission
+  failurePolicy: Fail
+  name: monboardingsubmission.crm.miloapis.com
+  rules:
+  - apiGroups:
+    - crm.miloapis.com
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    resources:
+    - onboardingsubmissions
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: crm-webhook
+      namespace: system
       path: /mutate-crm-miloapis-com-v1alpha1-opportunity
   failurePolicy: Fail
   name: mopportunity.crm.miloapis.com
@@ -146,6 +165,27 @@ webhooks:
     resources:
     - onboardinginvitations
     - onboardinginvitations/status
+  sideEffects: None
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: crm-webhook
+      namespace: system
+      path: /validate-crm-miloapis-com-v1alpha1-onboardingsubmission
+  failurePolicy: Fail
+  name: vonboardingsubmission.crm.miloapis.com
+  rules:
+  - apiGroups:
+    - crm.miloapis.com
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    resources:
+    - onboardingsubmissions
+    - onboardingsubmissions/status
   sideEffects: None
 - admissionReviewVersions:
   - v1

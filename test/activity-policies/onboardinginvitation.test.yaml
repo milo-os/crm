@@ -1,6 +1,6 @@
-# OnboardingInvitation (crm.miloapis.com): direct creates, updates, and deletes
-# by a person, and the requests that must not produce activity, including the
-# CRM service's own writes.
+# OnboardingInvitation (crm.miloapis.com): staff sending (creating), revoking
+# (updating), and deleting invitations, and the requests that must not produce
+# activity, including the CRM service's own writes.
 policy_files:
   - ../../config/components/activity-policies
 
@@ -9,7 +9,7 @@ resource_kinds:
     onboardinginvitations: OnboardingInvitation
 
 tests:
-  - name: create links the new invitation by its name
+  - name: create is a send, naming the onboarding and the Person but not the email
     audit:
       verb: create
       user:
@@ -32,7 +32,7 @@ tests:
           recipientEmail: jane@acme.example
     exp_policy: crm.miloapis.com-onboardinginvitation
     exp_rule: create
-    exp_summary: alice@example.com created invitation acme-jane
+    exp_summary: alice@example.com sent invitation acme-jane for onboarding acme-onboarding to jane-smith
     exp_change_source: human
     exp_actor:
       type: user
@@ -55,7 +55,7 @@ tests:
       responseStatus:
         code: 201
     exp_rule: create-fallback
-    exp_summary: alice@example.com created an invitation
+    exp_summary: alice@example.com sent an invitation
 
   - name: patch is an update
     audit:
@@ -125,7 +125,7 @@ tests:
         code: 422
     exp_no_match: true
 
-  - name: the CRM service sending an invitation produces no activity
+  - name: the CRM service writing an invitation produces no activity
     policy: crm.miloapis.com-onboardinginvitation
     audit:
       verb: create

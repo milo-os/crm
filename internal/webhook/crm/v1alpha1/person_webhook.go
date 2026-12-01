@@ -32,7 +32,8 @@ func (w *personWebhook) ValidateUpdate(ctx context.Context, oldPerson, newPerson
 
 // ValidateDelete isn't called: deleting a Person is always allowed.
 // Opportunities that name them keep the link. Their invitations are owned by
-// their onboardings, so CRM's controller deletes them (TODO(#13)).
+// their onboardings, so CRM's Person controller deletes them, with a
+// finalizer, before the Person goes.
 func (w *personWebhook) ValidateDelete(context.Context, *crmv1alpha1.Person) (admission.Warnings, error) {
 	return nil, nil
 }

@@ -1,0 +1,24 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: aviato-onboarding
+spec:
+  companyRef:
+    name: aviato
+  opportunityRef:
+    name: aviato-sale
+  billing:
+    currency: USD
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: aviato-invoiced
+spec:
+  companyRef:
+    name: aviato
+  opportunityRef:
+    name: aviato-sale
+  billing:
+    currency: USD
+    paymentArrangement: Invoice

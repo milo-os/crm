@@ -1,9 +1,9 @@
 apiVersion: crm.miloapis.com/v1alpha1
 kind: OnboardingInvitation
 metadata:
-  name: missing-recipient-email
+  name: eklow-onboarding-monica
 spec:
   onboardingRef:
-    name: pied-piper-onboarding
+    name: eklow-onboarding
   personRef:
-    name: richard-hendricks
+    name: monica-hall

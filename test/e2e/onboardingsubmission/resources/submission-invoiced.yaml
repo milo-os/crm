@@ -1,0 +1,13 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingSubmission
+metadata:
+  name: aviato-invoiced-jared
+spec:
+  onboardingRef:
+    name: aviato-invoiced
+  invitationRef:
+    name: aviato-invoiced-jared
+  billing:
+    invoice:
+      purchaseOrderNumber: PO-1234
+      accountsPayableEmail: ap@aviato.example
