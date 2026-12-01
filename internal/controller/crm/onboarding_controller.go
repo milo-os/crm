@@ -42,6 +42,7 @@ const (
 	ReasonSuperseded          = "Superseded"
 	ReasonOnboardingCancelled = "OnboardingCancelled"
 	ReasonNotRedeemedInTime   = "NotRedeemedInTime"
+	ReasonOnboardingSubmitted = "OnboardingSubmitted"
 )
 
 // onboardingRefField is the selectable field that lists an onboarding's
@@ -145,10 +146,25 @@ func (r *OnboardingReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		}
 	}
 
-	// The newest live invitation is current; the older ones are superseded.
+	// The newest live invitation is current, and the others are superseded;
+	// unless the customer already submitted with one, which then stays
+	// current: a replacement that arrives before CRM takes the submission as
+	// final is revoked, and the submission is kept.
 	live := liveInvitations(invitations)
+	submitted, err := r.submittedInvitation(ctx, live)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	var current *invitationState
-	if len(live) > 0 {
+	switch {
+	case submitted != nil:
+		current = submitted
+		for _, other := range live {
+			if other != submitted {
+				revoke(other, ReasonOnboardingSubmitted, fmt.Sprintf("The customer already submitted with invitation %s.", submitted.Name), now)
+			}
+		}
+	case len(live) > 0:
 		current = live[0]
 		for _, older := range live[1:] {
 			revoke(older, ReasonSuperseded, fmt.Sprintf("Superseded by invitation %s.", current.Name), now)
@@ -330,6 +346,29 @@ func (r *OnboardingReconciler) recordTerms(ctx context.Context, onboarding *crmv
 		return fmt.Errorf("recording the terms of submission %s: %w", submission.Name, err)
 	}
 	return nil
+}
+
+// submittedInvitation returns the live, redeemed invitation whose submission
+// the customer submitted, or nil. Only the current invitation's submission can
+// be changed, so there is at most one.
+func (r *OnboardingReconciler) submittedInvitation(ctx context.Context, live []*invitationState) (*invitationState, error) {
+	for _, invitation := range live {
+		if invitation.Status.Phase != crmv1alpha1.InvitationPhaseRedeemed || invitation.Status.RedeemedUserRef == nil {
+			continue
+		}
+		submission := &crmv1alpha1.OnboardingSubmission{}
+		err := r.APIReader.Get(ctx, types.NamespacedName{Name: invitation.Name}, submission)
+		switch {
+		case apierrors.IsNotFound(err):
+			continue
+		case err != nil:
+			return nil, fmt.Errorf("reading submission %s: %w", invitation.Name, err)
+		}
+		if submission.Spec.Submitted {
+			return invitation, nil
+		}
+	}
+	return nil, nil
 }
 
 // saveInvitations writes the status of every invitation this pass changed.

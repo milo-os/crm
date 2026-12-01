@@ -327,3 +327,70 @@ func TestASupersededInvitationKeepsNoBinding(t *testing.T) {
 		t.Errorf("expected the new invitation's binding: %v", err)
 	}
 }
+
+// TestNoRedemptionAfterTheDeadline is a User verifying their email after the
+// invitation's deadline, while it is still marked Sent because the onboarding
+// controller hasn't expired it yet: it must not be redeemed, and then expires.
+func TestNoRedemptionAfterTheDeadline(t *testing.T) {
+	r, c, o, i := sentTo(t, user("jane-user", "jane@acme.example", true))
+	late := getInvitation(t, c, i.Name)
+	late.Status.ExpiresAt = ptrTime(now.Add(-time.Minute))
+	if err := c.Status().Update(context.Background(), late); err != nil {
+		t.Fatal(err)
+	}
+
+	reconcileRedemption(t, r, o.Name)
+
+	got := getInvitation(t, c, i.Name)
+	if got.Status.Phase != crmv1alpha1.InvitationPhaseSent || got.Status.RedeemedUserRef != nil {
+		t.Fatalf("invitation status = %+v, want Sent with no redeemer: it is past its deadline", got.Status)
+	}
+
+	reconcileBoth(t, r, o.Name)
+
+	if phase := getInvitation(t, c, i.Name).Status.Phase; phase != crmv1alpha1.InvitationPhaseExpired {
+		t.Errorf("phase = %q, want Expired", phase)
+	}
+	if _, err := getBinding(c, i); !apierrors.IsNotFound(err) {
+		t.Errorf("an invitation past its deadline was granted access: %v", err)
+	}
+}
+
+// TestAReplacementDoesNotDiscardASubmission is staff replacing the recipient
+// after the customer submitted, before CRM took the submission as final:
+// the submission is kept and recorded, and the replacement is revoked.
+func TestAReplacementDoesNotDiscardASubmission(t *testing.T) {
+	r, c, o, i := redeemedTo(t, true)
+	replacement := invitation("acme-onboarding-bob", o.Name, "", time.Second)
+	replacement.Spec.PersonRef = crmv1alpha1.PersonReference{Name: "bob"}
+	replacement.ResourceVersion = ""
+	if err := c.Create(context.Background(), replacement); err != nil {
+		t.Fatal(err)
+	}
+
+	reconcileOnboarding(t, r, o.Name)
+
+	if phase := getInvitation(t, c, i.Name).Status.Phase; phase != crmv1alpha1.InvitationPhaseRedeemed {
+		t.Errorf("the submitted invitation's phase = %q, want Redeemed", phase)
+	}
+	if err := c.Get(context.Background(), types.NamespacedName{Name: i.Name}, &crmv1alpha1.OnboardingSubmission{}); err != nil {
+		t.Errorf("the submitted submission was discarded: %v", err)
+	}
+	if _, err := getBinding(c, i); err != nil {
+		t.Errorf("the submitter lost access: %v", err)
+	}
+	got := getOnboarding(t, c, o.Name)
+	if got.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting {
+		t.Errorf("onboarding phase = %q, want Completing", got.Status.Phase)
+	}
+	if got.Status.Submission == nil || got.Status.Submission.SubmissionRef.Name != i.Name {
+		t.Errorf("status.submission = %+v, want %s", got.Status.Submission, i.Name)
+	}
+	if got.Status.CurrentInvitationRef == nil || got.Status.CurrentInvitationRef.Name != i.Name {
+		t.Errorf("currentInvitationRef = %+v, want the submitted invitation", got.Status.CurrentInvitationRef)
+	}
+	assertRevoked(t, getInvitation(t, c, replacement.Name), ReasonOnboardingSubmitted)
+	if err := c.Get(context.Background(), types.NamespacedName{Name: replacement.Name}, &crmv1alpha1.OnboardingSubmission{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the replacement was sent: its submission exists (%v)", err)
+	}
+}

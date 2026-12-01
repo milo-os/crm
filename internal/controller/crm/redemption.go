@@ -47,7 +47,9 @@ func emailKey(email string) string {
 // invitation. With more than one, it redeems no one and says so on the
 // invitation, for staff to resolve.
 func (r *OnboardingReconciler) redeem(ctx context.Context, current *invitationState, now time.Time) error {
-	if current.Status.Phase != crmv1alpha1.InvitationPhaseSent {
+	// An invitation past its deadline is never redeemed, even before the
+	// onboarding controller marks it Expired.
+	if current.Status.Phase != crmv1alpha1.InvitationPhaseSent || isOverdue(current, now) {
 		return nil
 	}
 	users := &iamv1alpha1.UserList{}
