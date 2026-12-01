@@ -73,6 +73,18 @@ type OnboardingInvitationReference struct {
 	Name string `json:"name"`
 }
 
+// OnboardingSubmissionReference names an OnboardingSubmission. CRM resources
+// are cluster-scoped, so the name alone identifies it.
+type OnboardingSubmissionReference struct {
+	// Name is the OnboardingSubmission's name.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$')",message="must be a valid OnboardingSubmission name: lowercase letters, digits, '-', and '.', starting and ending with a letter or digit"
+	Name string `json:"name"`
+}
+
 // BillingAccountReference names a BillingAccount (billing.miloapis.com). A
 // BillingAccount lives in its organization's namespace, so it is found
 // together with an organization reference.

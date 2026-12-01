@@ -354,12 +354,11 @@ type PostalAddress struct {
 // CRM. Staff roles can read it but not change it, so clients can't set
 // completion state. Fields may change once the action API is built.
 //
-// TODO(#14): record the submission, who submitted it, when, and the
-// agreement versions they accepted.
+// The submission record and the links to what the onboarding created can't
+// be changed or removed once set; currentInvitationRef can, since a resend or
+// replacement moves it.
 //
-// The links to what the onboarding created can't be changed or removed once
-// set; currentInvitationRef can, since a resend or replacement moves it.
-//
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.submission) || (has(self.submission) && self.submission == oldSelf.submission)",message="submission can't be changed or removed once recorded"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.organizationRef) || (has(self.organizationRef) && self.organizationRef == oldSelf.organizationRef)",message="organizationRef can't be changed or removed once set"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.billingAccountRef) || (has(self.billingAccountRef) && self.billingAccountRef == oldSelf.billingAccountRef)",message="billingAccountRef can't be changed or removed once set"
 type OrganizationOnboardingStatus struct {
@@ -388,6 +387,15 @@ type OrganizationOnboardingStatus struct {
 	//
 	// +optional
 	InvoiceAuthorization *InvoiceAuthorization `json:"invoiceAuthorization,omitempty"`
+
+	// Submission records the customer's submission: which one, who submitted
+	// it, and when. CRM records it when it
+	// takes the current invitation's submission as final, and moves the
+	// onboarding to Completing in the same write. Once set, it can't be
+	// changed or removed.
+	//
+	// +optional
+	Submission *OnboardingSubmissionRecord `json:"submission,omitempty"`
 
 	// OrganizationRef is the organization this onboarding created. It stays
 	// linked after completion; deleting the onboarding never deletes it. The
@@ -433,6 +441,27 @@ type OrganizationOnboardingStatus struct {
 	//
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+}
+
+// OnboardingSubmissionRecord is the submission CRM took as final.
+type OnboardingSubmissionRecord struct {
+	// SubmissionRef is the submission, which belongs to the onboarding's
+	// current invitation. Provisioning reads it.
+	//
+	// +kubebuilder:validation:Required
+	SubmissionRef OnboardingSubmissionReference `json:"submissionRef"`
+
+	// SubmittedBy is the User who submitted it: the invitation's redeemer,
+	// the only User who can write the submission. They become the
+	// organization's first administrator.
+	//
+	// +kubebuilder:validation:Required
+	SubmittedBy UserReference `json:"submittedBy"`
+
+	// Time is when CRM took the submission as final.
+	//
+	// +kubebuilder:validation:Required
+	Time metav1.Time `json:"time"`
 }
 
 // InvoiceAuthorization records who authorized Invoice billing and when.

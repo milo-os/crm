@@ -69,10 +69,15 @@ const (
 //   - sends the current invitation: it locks the onboarding by moving it to
 //     Invited, creates the invitation's submission seeded from the
 //     onboarding, emails the recipient once, then marks the invitation Sent;
-//   - mirrors the Email's delivery onto the current invitation.
+//   - mirrors the Email's delivery onto the current invitation;
+//   - redeems the current invitation once exactly one verified User has its
+//     recipient email, links the Person to them, grants them access to their
+//     submission, and moves the onboarding to InProgress;
+//   - takes the submission as final once the customer submits it, and moves
+//     the onboarding to Completing.
 //
 // Ending an invitation, by revoking or expiring it, deletes its submission
-// and the customer's PolicyBinding, if redemption (#14) created one.
+// and the customer's PolicyBinding.
 type OnboardingReconciler struct {
 	Client client.Client
 	// APIReader reads invitations from the API server, not the cache, so an
@@ -99,8 +104,9 @@ type OnboardingReconciler struct {
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardinginvitations/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardingsubmissions,verbs=get;list;watch;create;delete
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardingsubmissions/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=iam.miloapis.com,resources=policybindings,verbs=get;delete
-// +kubebuilder:rbac:groups=iam.miloapis.com,resources=users,verbs=get
+// +kubebuilder:rbac:groups=iam.miloapis.com,resources=policybindings,verbs=get;create;delete
+// +kubebuilder:rbac:groups=iam.miloapis.com,resources=users,verbs=get;list;watch
+// +kubebuilder:rbac:groups=crm.miloapis.com,resources=people/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=people;companies,verbs=get
 // +kubebuilder:rbac:groups=notification.miloapis.com,resources=emails,verbs=get;list;watch;create
 
@@ -163,6 +169,19 @@ func (r *OnboardingReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	if err := r.syncDelivery(ctx, current); err != nil {
 		return ctrl.Result{}, err
+	}
+	if err := r.redeem(ctx, current, now); err != nil {
+		return ctrl.Result{}, err
+	}
+	// A redeemed invitation always names its redeemer; without one there is
+	// no User to grant access to or record as the submitter.
+	if current.Status.Phase == crmv1alpha1.InvitationPhaseRedeemed && current.Status.RedeemedUserRef != nil {
+		if err := r.finishRedemption(ctx, onboarding, current); err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.acceptSubmission(ctx, onboarding, current, now); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	return requeueAtExpiry(current, now), nil
 }
@@ -386,8 +405,12 @@ func (r *OnboardingReconciler) clock() time.Time {
 }
 
 // SetupWithManager registers the controller. It reconciles an onboarding
-// whenever it or one of its invitations changes.
+// whenever it, one of its invitations or submissions, an invitation Email,
+// or a User with an invitation's recipient email changes.
 func (r *OnboardingReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if err := indexEmails(context.Background(), mgr); err != nil {
+		return err
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("organizationonboarding").
 		For(&crmv1alpha1.OrganizationOnboarding{}).
@@ -399,7 +422,16 @@ func (r *OnboardingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				}
 				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: invitation.Spec.OnboardingRef.Name}}}
 			})).
+		Watches(&crmv1alpha1.OnboardingSubmission{}, handler.EnqueueRequestsFromMapFunc(
+			func(_ context.Context, obj client.Object) []reconcile.Request {
+				submission, ok := obj.(*crmv1alpha1.OnboardingSubmission)
+				if !ok {
+					return nil
+				}
+				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: submission.Spec.OnboardingRef.Name}}}
+			})).
 		Watches(&notificationv1alpha1.Email{}, handler.EnqueueRequestsFromMapFunc(onboardingOfEmail)).
+		Watches(&iamv1alpha1.User{}, handler.EnqueueRequestsFromMapFunc(r.onboardingsOfUser)).
 		Complete(r)
 }
 

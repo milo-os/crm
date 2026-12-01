@@ -383,10 +383,9 @@ spec:
               CRM. Staff roles can read it but not change it, so clients can't set
               completion state. Fields may change once the action API is built.
 
-              agreement versions they accepted.
-
-              The links to what the onboarding created can't be changed or removed once
-              set; currentInvitationRef can, since a resend or replacement moves it.
+              The submission record and the links to what the onboarding created can't
+              be changed or removed once set; currentInvitationRef can, since a resend or
+              replacement moves it.
             properties:
               billingAccountRef:
                 description: |
@@ -571,8 +570,65 @@ spec:
                 - Complete
                 - Cancelled
                 type: string
+              submission:
+                description: |-
+                  Submission records the customer's submission: which one, who submitted
+                  it, and when. CRM records it when it
+                  takes the current invitation's submission as final, and moves the
+                  onboarding to Completing in the same write. Once set, it can't be
+                  changed or removed.
+                properties:
+                  submissionRef:
+                    description: |-
+                      SubmissionRef is the submission, which belongs to the onboarding's
+                      current invitation. Provisioning reads it.
+                    properties:
+                      name:
+                        description: Name is the OnboardingSubmission's name.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                        x-kubernetes-validations:
+                        - message: 'must be a valid OnboardingSubmission name: lowercase
+                            letters, digits, ''-'', and ''.'', starting and ending
+                            with a letter or digit'
+                          rule: self.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$')
+                    required:
+                    - name
+                    type: object
+                  submittedBy:
+                    description: |-
+                      SubmittedBy is the User who submitted it: the invitation's redeemer,
+                      the only User who can write the submission. They become the
+                      organization's first administrator.
+                    properties:
+                      name:
+                        description: Name is the User's name.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                        x-kubernetes-validations:
+                        - message: 'must be a valid User name: lowercase letters,
+                            digits, ''-'', and ''.'', starting and ending with a letter
+                            or digit'
+                          rule: self.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$')
+                    required:
+                    - name
+                    type: object
+                  time:
+                    description: Time is when CRM took the submission as final.
+                    format: date-time
+                    type: string
+                required:
+                - submissionRef
+                - submittedBy
+                - time
+                type: object
             type: object
             x-kubernetes-validations:
+            - message: submission can't be changed or removed once recorded
+              rule: '!has(oldSelf.submission) || (has(self.submission) && self.submission
+                == oldSelf.submission)'
             - message: organizationRef can't be changed or removed once set
               rule: '!has(oldSelf.organizationRef) || (has(self.organizationRef) &&
                 self.organizationRef == oldSelf.organizationRef)'

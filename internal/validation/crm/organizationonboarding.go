@@ -89,6 +89,20 @@ func validateOnboardingStatus(ctx context.Context, c client.Reader, old *crmv1al
 		}
 	}
 
+	if record := status.Submission; record != nil && old.Submission == nil {
+		recordPath := path.Child("submission")
+		submission := &crmv1alpha1.OnboardingSubmission{}
+		refPath := recordPath.Child("submissionRef", "name")
+		errs := get(ctx, c, refPath, "OnboardingSubmission", record.SubmissionRef.Name, submission)
+		allErrs = append(allErrs, errs...)
+		if len(errs) == 0 && submission.Spec.OnboardingRef.Name != onboarding.Name {
+			allErrs = append(allErrs, field.Invalid(refPath, record.SubmissionRef.Name, fmt.Sprintf(
+				"OnboardingSubmission is for onboarding %q, not %q", submission.Spec.OnboardingRef.Name, onboarding.Name)))
+		}
+		_, userErrs := getUser(ctx, c, recordPath.Child("submittedBy"), record.SubmittedBy)
+		allErrs = append(allErrs, userErrs...)
+	}
+
 	if auth := status.InvoiceAuthorization; auth != nil && (old.InvoiceAuthorization == nil || auth.UserRef != old.InvoiceAuthorization.UserRef) {
 		_, errs := getUser(ctx, c, path.Child("invoiceAuthorization", "userRef"), auth.UserRef)
 		allErrs = append(allErrs, errs...)

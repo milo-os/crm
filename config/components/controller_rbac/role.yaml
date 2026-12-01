@@ -47,6 +47,7 @@ rules:
   - onboardinginvitations/status
   - onboardingsubmissions/status
   - organizationonboardings/status
+  - people/status
   verbs:
   - get
   - patch
@@ -116,6 +117,7 @@ rules:
   resources:
   - policybindings
   verbs:
+  - create
   - delete
   - get
 - apiGroups:
@@ -124,6 +126,8 @@ rules:
   - users
   verbs:
   - get
+  - list
+  - watch
 - apiGroups:
   - notification.miloapis.com
   resources:

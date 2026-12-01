@@ -108,6 +108,7 @@ Status is written only by CRM:
 | `organizationRef` | Set once | CEL: can't change or be removed; webhook: the Organization exists and the onboarding's Company links it (CRM links it there first) |
 | `billingAccountRef` | Set once | CEL: can't change or be removed; webhook: exists in the organization's namespace |
 | `invoiceAuthorization.userRef` | CRM records the first send's inviter when the arrangement is Invoice | webhook: the User exists |
+| `submission` (which submission, who submitted it, and when) | CRM records it once, when it takes the customer's submission as final | CEL: can't change or be removed; webhook: the submission exists and is for this onboarding, and the submitter is a User who exists |
 
 ### OnboardingInvitation
 
@@ -135,6 +136,11 @@ the customer it belongs to writes the spec; staff read it.
 | `organizationDetails`, `billing.contactInfo`, `billing.taxIds`, `billing.invoice` | Until submitted | CEL; webhook: invoice details only when the onboarding's payment arrangement is Invoice |
 | `submitted` | Once, to `true`; it locks the whole spec in the same write | CEL |
 | `status.terms`: the Company, billing currency, payment arrangement, agreement reference, and invoice authorization | CRM copies them from the onboarding when it creates the submission | IAM: the customer can't write status |
+
+Every change to the spec, which is the customer's, is refused unless the
+submission's invitation is `Redeemed` and is still the onboarding's current
+invitation. Submitting is refused until the organization's `displayName` and
+the billing contact's `name` and `email` are set.
 
 ## Ownership and deletion
 
