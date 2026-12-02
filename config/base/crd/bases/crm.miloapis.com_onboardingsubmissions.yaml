@@ -91,10 +91,11 @@ spec:
                             maxLength: 128
                             type: string
                           country:
-                            description: |
+                            description: |-
                               Country is the ISO 3166-1 alpha-2 country code, such as US or GB. It
                               is optional so a partly entered address can be saved, but the
-                              Organization and the BillingAccount require it.
+                              Organization and the BillingAccount require it, so a submission with
+                              an address needs its country to be submitted.
                             type: string
                             x-kubernetes-validations:
                             - message: must be a two-letter country code, such as
@@ -125,12 +126,15 @@ spec:
                       email:
                         description: |-
                           Email is the billing contact's email. It receives billing
-                          notifications, and invoices when invoiceEmails is empty.
+                          notifications, and invoices when invoiceEmails is empty. Billing only
+                          accepts letters, digits, and . _ % + - before the @, so CRM accepts no
+                          more.
                         maxLength: 254
                         type: string
                         x-kubernetes-validations:
-                        - message: must be an email address, such as jane@example.com
-                          rule: self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')
+                        - message: 'must be an email address Billing accepts: letters,
+                            digits, and . _ % + - before the @, such as jane@example.com'
+                          rule: self.matches('^[a-zA-Z0-9%+_-]+([.][a-zA-Z0-9%+_-]+)*@[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*[.][a-zA-Z]{2,}$')
                       invoiceEmails:
                         description: |-
                           InvoiceEmails is where invoices are emailed. It allows one entry:
@@ -140,8 +144,9 @@ spec:
                           maxLength: 254
                           type: string
                           x-kubernetes-validations:
-                          - message: must be an email address, such as jane@example.com
-                            rule: self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')
+                          - message: 'must be an email address Billing accepts: letters,
+                              digits, and . _ % + - before the @, such as jane@example.com'
+                            rule: self.matches('^[a-zA-Z0-9%+_-]+([.][a-zA-Z0-9%+_-]+)*@[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*[.][a-zA-Z]{2,}$')
                         maxItems: 1
                         type: array
                         x-kubernetes-list-type: set
@@ -159,12 +164,14 @@ spec:
                       accountsPayableEmail:
                         description: |-
                           AccountsPayableEmail receives invoices in addition to the billing
-                          contact.
+                          contact. Billing only accepts a plain address with letters, digits,
+                          and . _ % + - before the @, so CRM accepts no more.
                         maxLength: 254
                         type: string
                         x-kubernetes-validations:
-                        - message: must be an email address, such as jane@example.com
-                          rule: self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')
+                        - message: 'must be an email address Billing accepts: letters,
+                            digits, and . _ % + - before the @, such as jane@example.com'
+                          rule: self.matches('^[a-zA-Z0-9%+_-]+([.][a-zA-Z0-9%+_-]+)*@[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*[.][a-zA-Z]{2,}$')
                       purchaseOrderNumber:
                         description: |-
                           PurchaseOrderNumber is the customer's purchase order number, printed
@@ -268,10 +275,11 @@ spec:
                             maxLength: 128
                             type: string
                           country:
-                            description: |
+                            description: |-
                               Country is the ISO 3166-1 alpha-2 country code, such as US or GB. It
                               is optional so a partly entered address can be saved, but the
-                              Organization and the BillingAccount require it.
+                              Organization and the BillingAccount require it, so a submission with
+                              an address needs its country to be submitted.
                             type: string
                             x-kubernetes-validations:
                             - message: must be a two-letter country code, such as
@@ -312,9 +320,8 @@ spec:
                     type: object
                   displayName:
                     description: |-
-                      DisplayName is the organization's human-readable name.
-
-                      business name, then their name, as the cloud portal does.
+                      DisplayName is the organization's human-readable name. A submission
+                      needs it to be submitted.
                     maxLength: 256
                     type: string
                     x-kubernetes-validations:

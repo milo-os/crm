@@ -113,10 +113,8 @@ type OrganizationOnboardingSpec struct {
 // Organization (resourcemanager.miloapis.com). They follow the Organization's
 // fields; all are optional while the onboarding is a draft.
 type OnboardingOrganizationDetails struct {
-	// DisplayName is the organization's human-readable name.
-	//
-	// TODO(#14): on submit, require it or fill it in from the contact's
-	// business name, then their name, as the cloud portal does.
+	// DisplayName is the organization's human-readable name. A submission
+	// needs it to be submitted.
 	//
 	// +optional
 	// +kubebuilder:validation:MaxLength=256
@@ -227,19 +225,19 @@ type OnboardingInvoiceDetails struct {
 	PurchaseOrderNumber string `json:"purchaseOrderNumber,omitempty"`
 
 	// AccountsPayableEmail receives invoices in addition to the billing
-	// contact.
+	// contact. Billing only accepts a plain address with letters, digits,
+	// and . _ % + - before the @, so CRM accepts no more.
 	//
 	// +optional
 	// +kubebuilder:validation:MaxLength=254
-	// +kubebuilder:validation:XValidation:rule="self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')",message="must be an email address, such as jane@example.com"
+	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-zA-Z0-9%+_-]+([.][a-zA-Z0-9%+_-]+)*@[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*[.][a-zA-Z]{2,}$')",message="must be an email address Billing accepts: letters, digits, and . _ % + - before the @, such as jane@example.com"
 	AccountsPayableEmail string `json:"accountsPayableEmail,omitempty"`
 }
 
 // OnboardingContactInfo is who an organization is and how to reach them. It
-// follows the Organization's contactInfo.
-//
-// TODO(#14): require name and email on submit. Milo only marks an
-// organization ready once its contact has both.
+// follows the Organization's contactInfo. Milo requires a name and an email
+// on an organization's contact, so CRM fills in any the customer leaves empty
+// from the billing contact, which a submission needs to be submitted.
 type OnboardingContactInfo struct {
 	// Name is the display name of the primary contact.
 	//
@@ -276,11 +274,13 @@ type OnboardingBillingContactInfo struct {
 	Name string `json:"name,omitempty"`
 
 	// Email is the billing contact's email. It receives billing
-	// notifications, and invoices when invoiceEmails is empty.
+	// notifications, and invoices when invoiceEmails is empty. Billing only
+	// accepts letters, digits, and . _ % + - before the @, so CRM accepts no
+	// more.
 	//
 	// +optional
 	// +kubebuilder:validation:MaxLength=254
-	// +kubebuilder:validation:XValidation:rule="self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')",message="must be an email address, such as jane@example.com"
+	// +kubebuilder:validation:XValidation:rule="self.matches('^[a-zA-Z0-9%+_-]+([.][a-zA-Z0-9%+_-]+)*@[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*[.][a-zA-Z]{2,}$')",message="must be an email address Billing accepts: letters, digits, and . _ % + - before the @, such as jane@example.com"
 	Email string `json:"email,omitempty"`
 
 	// BusinessName is the legal entity that pays, printed on invoices.
@@ -297,7 +297,7 @@ type OnboardingBillingContactInfo struct {
 	// +listType=set
 	// +kubebuilder:validation:MaxItems=1
 	// +kubebuilder:validation:items:MaxLength=254
-	// +kubebuilder:validation:items:XValidation:rule="self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')",message="must be an email address, such as jane@example.com"
+	// +kubebuilder:validation:items:XValidation:rule="self.matches('^[a-zA-Z0-9%+_-]+([.][a-zA-Z0-9%+_-]+)*@[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*[.][a-zA-Z]{2,}$')",message="must be an email address Billing accepts: letters, digits, and . _ % + - before the @, such as jane@example.com"
 	InvoiceEmails []string `json:"invoiceEmails,omitempty"`
 
 	// Address is the postal address invoices are issued to.
@@ -311,9 +311,8 @@ type OnboardingBillingContactInfo struct {
 type PostalAddress struct {
 	// Country is the ISO 3166-1 alpha-2 country code, such as US or GB. It
 	// is optional so a partly entered address can be saved, but the
-	// Organization and the BillingAccount require it.
-	//
-	// TODO(#14): when an address is given, require its country on submit.
+	// Organization and the BillingAccount require it, so a submission with
+	// an address needs its country to be submitted.
 	//
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self.matches('^[A-Z]{2}$')",message="must be a two-letter country code, such as US or GB"
@@ -403,7 +402,7 @@ type OrganizationOnboardingStatus struct {
 	// spec.organizationRefs, so CRM links it there first. Once set, it can't
 	// be changed or removed.
 	//
-	// TODO(#15): set when CRM creates the organization.
+	// CRM sets it once it has created the organization from the submission.
 	//
 	// +optional
 	OrganizationRef *OrganizationReference `json:"organizationRef,omitempty"`
@@ -413,7 +412,8 @@ type OrganizationOnboardingStatus struct {
 	// must exist in the namespace of organizationRef, which must be set.
 	// Once set, it can't be changed or removed.
 	//
-	// TODO(#15): set when CRM creates the billing account.
+	// CRM sets it once it has created the billing account from the
+	// submission.
 	//
 	// +optional
 	BillingAccountRef *BillingAccountReference `json:"billingAccountRef,omitempty"`
@@ -426,11 +426,27 @@ type OrganizationOnboardingStatus struct {
 	// +optional
 	CompletionTime *metav1.Time `json:"completionTime,omitempty"`
 
-	// Conditions report progress and anything blocking it, such as billing
-	// or organization readiness.
+	// Conditions report progress and anything blocking it. Once the
+	// onboarding is submitted, CRM provisions what the submission describes
+	// and reports each resource in its own condition:
 	//
-	// TODO(#15, #16): define the condition types once the controller is
-	// built.
+	//   - OrganizationReady: the organization exists with the submission's
+	//     details and is linked to the Company.
+	//   - BillingAccountReady: the billing account exists with the
+	//     submission's currency and billing details.
+	//   - BillingArrangementReady: Invoice only. The Invoice
+	//     BillingArrangement exists and Billing reports it Active; a scheduled
+	//     arrangement doesn't count.
+	//   - PaymentReady: Billing reports the billing account PaymentReady. For
+	//     Card, once the customer adds a payment method; for Invoice, it also
+	//     needs BillingArrangementReady, so an unrelated card isn't taken as
+	//     proof invoicing was granted.
+	//
+	// A condition is False with reason ObjectExists when a resource with the
+	// expected name exists but wasn't created by this onboarding (CRM leaves
+	// it untouched and waits for staff to resolve it), and ApplyFailed when
+	// the write was refused (CRM retries). Completion (#16) adds its own
+	// conditions.
 	//
 	// +optional
 	// +listType=map

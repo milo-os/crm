@@ -197,6 +197,25 @@ func TestValidateOnboardingSubmissionUpdate(t *testing.T) {
 				return s
 			}(),
 			want: []string{"spec.organizationDetails.displayName: Required value"}},
+		// Milo and Billing refuse an address without a country.
+		{name: "submitted with addresses without a country", old: complete(submission("acme-onboarding", "acme-onboarding-jane")),
+			updated: func() *crmv1alpha1.OnboardingSubmission {
+				s := submitted(complete(submission("acme-onboarding", "acme-onboarding-jane")))
+				s.Spec.OrganizationDetails.ContactInfo = &crmv1alpha1.OnboardingContactInfo{Address: &crmv1alpha1.PostalAddress{City: "Springfield"}}
+				s.Spec.Billing.ContactInfo.Address = &crmv1alpha1.PostalAddress{Line1: "1 Main St"}
+				return s
+			}(),
+			want: []string{
+				"spec.billing.contactInfo.address.country: Required value: required to submit when an address is given",
+				"spec.organizationDetails.contactInfo.address.country: Required value: required to submit when an address is given",
+			}},
+		{name: "submitted with addresses and their country", old: complete(submission("acme-onboarding", "acme-onboarding-jane")),
+			updated: func() *crmv1alpha1.OnboardingSubmission {
+				s := submitted(complete(submission("acme-onboarding", "acme-onboarding-jane")))
+				s.Spec.OrganizationDetails.ContactInfo = &crmv1alpha1.OnboardingContactInfo{Address: &crmv1alpha1.PostalAddress{Country: "US"}}
+				s.Spec.Billing.ContactInfo.Address = &crmv1alpha1.PostalAddress{Country: "GB"}
+				return s
+			}()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

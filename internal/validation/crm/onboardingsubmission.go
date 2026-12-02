@@ -109,8 +109,9 @@ func phaseOf(invitation *crmv1alpha1.OnboardingInvitation) string {
 }
 
 // requiredDetails reports what a submission must have before it can be
-// submitted: the organization's display name, and a billing contact with a
-// name and an email.
+// submitted: the organization's display name, a billing contact with a name
+// and an email, and a country on any address, which Milo and Billing need to
+// create the organization and billing account.
 func requiredDetails(submission *crmv1alpha1.OnboardingSubmission) field.ErrorList {
 	var allErrs field.ErrorList
 	spec := field.NewPath("spec")
@@ -127,6 +128,13 @@ func requiredDetails(submission *crmv1alpha1.OnboardingSubmission) field.ErrorLi
 	}
 	if contact == nil || strings.TrimSpace(contact.Email) == "" {
 		allErrs = append(allErrs, field.Required(path.Child("email"), "required to submit"))
+	}
+	// Milo and Billing refuse an address without a country.
+	if contact != nil && contact.Address != nil && contact.Address.Country == "" {
+		allErrs = append(allErrs, field.Required(path.Child("address", "country"), "required to submit when an address is given"))
+	}
+	if d := submission.Spec.OrganizationDetails; d != nil && d.ContactInfo != nil && d.ContactInfo.Address != nil && d.ContactInfo.Address.Country == "" {
+		allErrs = append(allErrs, field.Required(spec.Child("organizationDetails", "contactInfo", "address", "country"), "required to submit when an address is given"))
 	}
 	return allErrs
 }
