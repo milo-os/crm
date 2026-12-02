@@ -145,14 +145,16 @@ Notify the Opportunity owner once completion occurs, link the resulting organiza
 
 CRM's controllers create resources in other services: the Organization, the BillingAccount, the Invoice BillingArrangement, and the first administrator's OrganizationMembership. They follow the fan-out pattern in service-catalog (`billing_fanout.go` and the provisioning controller), with one deliberate difference: CRM never owns what it creates.
 
-- **Provenance labels.** Every provisioned resource carries `app.kubernetes.io/managed-by: crm.miloapis.com`, `crm.miloapis.com/organization-onboarding: <name>`, and `crm.miloapis.com/organization-onboarding-uid: <uid>`. The UID label is the authority: a new onboarding can reuse a name, never a UID.
+CRM's provisioning controller (`internal/controller/crm/provisioning_controller.go`) runs while an onboarding is `Completing` and sets up what its submission describes, in order: the organization `org-<onboarding-uid>`, linked in the Company's `organizationRefs` and recorded in `status.organizationRef`; the billing account `onboarding-<onboarding-uid>` in the organization's namespace, recorded in `status.billingAccountRef`; and, for Invoice, the BillingArrangement `onboarding-<onboarding-uid>`. Each step reports a condition on the onboarding: `OrganizationReady`, `BillingAccountReady`, `BillingArrangementReady` (Invoice only), and `PaymentReady`, which mirrors Billing's on the billing account and, for Invoice, also needs the onboarding's own arrangement to be the one Billing reports in effect on `BillingAccount.status.paymentArrangement`. A step that can't finish leaves the later ones waiting, so a restart between any two resumes where it stopped.
+
+- **Provenance labels.** Every provisioned resource carries the labels `app.kubernetes.io/managed-by: crm.miloapis.com` and `crm.miloapis.com/organization-onboarding-uid: <uid>`, and the annotation `crm.miloapis.com/onboarding: <name>`. The UID label is the authority: a new onboarding can reuse a name, never a UID. The name is an annotation because an onboarding's name can be longer than a label value allows. CRM's cache holds only resources with the managed-by label.
 - **No owner references.** Service-catalog sets a controller owner reference so deleting its record garbage-collects what it made. CRM must not: deleting an onboarding must never delete a live organization or billing account. Labels record where a resource came from; nothing ties its lifetime to the onboarding.
 - **Stable names.** Names derive from the onboarding UID, so a retry or restart finds the resource it already created instead of creating a second one.
-- **Check before reuse.** Before writing to a name that already exists, check that it carries this onboarding's UID label. If it doesn't, leave it untouched and report a condition with reason `ObjectExists`, rather than taking it over.
-- **Server-side apply.** Write with server-side apply under a named field manager, `crm-operator`, with one manager per controller so they don't contend over fields. Use the typed apply configurations Billing and Milo publish, such as `go.miloapis.com/billing/applyconfiguration`.
+- **Check before reuse.** Before writing to a name that already exists, check, reading from the API server, that it carries this onboarding's UID label. If it doesn't, leave it untouched and report a condition with reason `ObjectExists`, rather than taking it over, and look again every few minutes.
+- **Server-side apply.** Write with server-side apply under a named field manager per controller, such as `crm-operator-provisioning`, so they don't contend over fields. Use the typed apply configurations Billing publishes (`go.miloapis.com/billing/applyconfiguration`). Milo publishes none, so the Organization is built from Milo's Go type and applied unstructured. A unit test fails when Milo's or Billing's contact, address, tax ID, or invoice terms types gain a field CRM neither maps nor excludes on purpose.
 - **Stop writing after completion.** Apply the onboarding's details until it completes, then stop. After completion the customer owns their organization and billing settings, and a reconcile must not revert their changes from the onboarding's draft. CRM only reads readiness from then on.
 - **Never delete.** CRM doesn't prune or clean up what it provisioned; abandoned or cancelled onboardings keep their partial resources in v1.
-- **Report per resource.** Conditions on the onboarding name each resource's state, such as `OrganizationReady` and `BillingAccountReady`, with reasons such as `ObjectExists` or `ApplyFailed`.
+- **Report per resource.** Conditions on the onboarding name each resource's state, such as `OrganizationReady` and `BillingAccountReady`, with reasons such as `ObjectExists` or `ApplyFailed`. A write the API server rejects as invalid stops provisioning until it is fixed; any other refused write is retried.
 
 ## Invoice and card billing
 
@@ -179,7 +181,7 @@ Verify the deployed Billing and Milo versions provide these existing contracts. 
 
 ## Access and invitation security
 
-One staff-facing onboarding permission covers preparing, sending, resending, replacing, cancelling, viewing progress, and authorizing invoice billing. Only Milo staff can access CRM records. Use a least-privilege service identity for organization, billing, membership, and notification integration.
+One staff-facing onboarding permission covers preparing, sending, resending, replacing, cancelling, viewing progress, and authorizing invoice billing. Only Milo staff can access CRM records. CRM integrates with organizations, billing, memberships, and notifications as a platform service, with the `system:masters` client certificate other services use; its RBAC role lists what each controller uses, for review.
 
 Recipients reach only their own `OnboardingSubmission`, through a PolicyBinding on that one record, never general CRM access: not the onboarding, sales notes, Opportunity details, or other People. The submission holds only the fields the customer completes, so it is the allowlist of what they can see and change. Record agreement version, authenticated User, and acceptance time separately from reusable organization details.
 
@@ -193,7 +195,7 @@ The agreed integration behavior is: after verified redemption, ensure the user's
 
 Reuse OrganizationMembership and its role reconciliation for the completing user. Milo's configured default owner role is `resourcemanager.miloapis.com-organizationowner`; confirm the deployed role and permissions and use the configured owner role for the first administrator rather than inventing a CRM role.
 
-Organization admission currently bootstraps creator ownership, with an exception for `system:masters`. CRM should not receive that broad privilege or impersonate the customer just to create an organization. The remaining platform integration is a narrowly permissioned service-creation path that skips creator membership and creator annotation, allowing CRM to grant the final recipient membership explicitly on completion. Apply it consistently to named and generated-name creation paths. Before implementation, verify whether the target deployment already offers such a path; otherwise this is a small Resource Manager change, not a replacement membership system.
+Organization admission bootstraps creator ownership, with an exception for `system:masters`: an organization a `system:masters` client creates gets no creator annotation and no owner membership. Platform services connect to Milo with a `system:masters` client certificate (`system:control@<service>.miloapis.com`, as Billing and service-catalog do), and CRM follows that convention. CRM therefore creates the organization with no owner and grants the final recipient membership explicitly on completion, from platform scope, where Milo accepts a membership created directly. CRM never impersonates the customer: that would make them owner before completion, fail for users whose platform access isn't approved yet, need permission to impersonate any User, and attribute the organization to the customer in the audit trail. A narrower permission than `system:masters` for creating an organization without an owner (the `SubjectAccessReview` Milo's organization webhook has a TODO for) would be a platform-wide hardening for every service, not a CRM dependency.
 
 ## Existing capabilities and source baseline
 
@@ -224,7 +226,7 @@ Use the [controller template](https://github.com/milo-os/controller-template) fo
 
 1. Define the six CRM resources, administrative scoping, reference validation, and staff permission mappings.
 2. Implement the onboarding actions (onboarding-actions.md): saved drafts, recipient access, current-invitation checks, replacement, revocation, onboarding cancellation, and resumable progress.
-3. Integrate verified authentication and PlatformAccess; establish the narrow organization-creation path and configured first-owner role.
+3. Integrate verified authentication and PlatformAccess, and the configured first-owner role.
 4. Reconcile existing Organization, BillingAccount, BillingArrangement, OrganizationMembership, and Email resources with stable identities and retry-safe transitions.
 5. Build the staff and customer interfaces, completion visibility, and Opportunity-owner notification without changing Opportunity stage.
 
@@ -232,14 +234,13 @@ Validate card and invoice journeys against the existing platform APIs: invoice o
 
 ## Open dependencies
 
-The v1 defaults above are settled. Two dependencies remain open; their resolution must preserve the agreed customer journey without adding another manual approval.
+The v1 defaults above are settled. One dependency remains open; its resolution must preserve the agreed customer journey without adding another manual approval. Organization creation is no longer open: CRM creates organizations as a `system:masters` platform service, as described in [Platform access and first administrator](#platform-access-and-first-administrator).
 
 | Dependency | Agreed direction | Resolution needed | Blocks |
 | --- | --- | --- | --- |
-| Organization-creation permission path | Use a narrow service permission that skips creator ownership; never grant CRM system:masters | Confirm an existing supported path or implement the Resource Manager permission check, including named and generated-name creation | Provisioning customer organizations through CRM |
 | Platform-access coordination | Staff authorization approves invited users, overriding Pending, Rejected, or Suspended states and preserving Approved access | Agree the authorized transition and state-writer coordination with the platform access-policy controller | Automatic platform approval for invited users |
 
-CRM schemas, ordinary record management, basic screens, and invitation state handling can begin while these dependencies are resolved. Integration code must not substitute permissive fallbacks for unresolved dependencies.
+CRM schemas, ordinary record management, basic screens, and invitation state handling can begin while this dependency is resolved. Integration code must not substitute permissive fallbacks for unresolved dependencies.
 
 ## Deployment verification
 

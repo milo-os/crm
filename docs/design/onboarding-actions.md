@@ -331,14 +331,14 @@ They can't read the onboarding, the Company, Opportunity, People, notes, or anyo
 The other protections are described where they apply: the links grant nothing, a replaced customer's leftover access reaches nothing CRM reads, attribution can't be forged, and the webhooks fail closed. Two points stand on their own:
 
 - **Email ownership is the trust anchor.** Access requires a verified email equal to the invitation's recipient. A takeover of that mailbox is a takeover of the onboarding, which is the same trust Milo's own invitations place in email.
-- **CRM's own identity needs only:**
+- **CRM's identity.** For these actions CRM's controllers use:
   - `create`, `get`, and `delete` on PolicyBindings in its namespace;
   - `get`, `list`, and `watch` on Users;
   - `create` on Email;
   - `create` and `delete` on submissions, and status `update` on its kinds and on People;
   - at completion (#16), the PlatformAccess transition the main design describes.
 
-  It never needs `system:masters`, and never impersonates the customer.
+  Like every platform service, CRM connects to Milo with a `system:masters` client certificate, which is also what lets it create the customer's organization without becoming its owner (see the main design's [Platform access and first administrator](opportunity-led-onboarding.md#platform-access-and-first-administrator)). Its RBAC role lists what each controller uses, for review. CRM never impersonates the customer.
 
 ## What changes in the API
 

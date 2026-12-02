@@ -66,7 +66,7 @@ they compare can never change (see below).
 | Field | Can change? | Checked by |
 |---|---|---|
 | `displayName`, `website` | Yes | CEL: not blank; an http(s) URL |
-| `organizationRefs` | Yes, add or remove | webhook: each newly linked Organization exists |
+| `organizationRefs` | Yes, add or remove; CRM adds the organization an onboarding provisions | webhook: each newly linked Organization exists |
 
 ### Person
 
@@ -133,14 +133,15 @@ the customer it belongs to writes the spec; staff read it.
 | Field | Can change? | Checked by |
 |---|---|---|
 | `onboardingRef`, `invitationRef` | **Never** | CEL: immutable; webhook on create: the invitation exists and is for the onboarding, and the submission has its name |
-| `organizationDetails`, `billing.contactInfo`, `billing.taxIds`, `billing.invoice` | Until submitted | CEL; webhook: invoice details only when the onboarding's payment arrangement is Invoice |
+| `organizationDetails`, `billing.contactInfo`, `billing.taxIds`, `billing.invoice` | Until submitted | CEL, including email addresses in the form Billing accepts (letters, digits, and `. _ % + -` before the `@`); webhook: invoice details only when the onboarding's payment arrangement is Invoice |
 | `submitted` | Once, to `true`; it locks the whole spec in the same write | CEL |
 | `status.terms`: the Company, billing currency, payment arrangement, agreement reference, and invoice authorization | CRM copies them from the onboarding when it creates the submission | IAM: the customer can't write status |
 
 Every change to the spec, which is the customer's, is refused unless the
 submission's invitation is `Redeemed` and is still the onboarding's current
 invitation. Submitting is refused until the organization's `displayName` and
-the billing contact's `name` and `email` are set.
+the billing contact's `name` and `email` are set, and while either address has
+no `country`: Milo and Billing refuse an address without one.
 
 ## Ownership and deletion
 
@@ -168,5 +169,8 @@ Company
   all its owners are gone. That is why an invitation is owned by its
   onboarding, not its Person; deleting a Person deletes their invitations
   through CRM's Person controller, with a finalizer on the Person.
-- **Never CRM-owned:** Organizations and BillingAccounts. Deleting a CRM
-  record never deletes them.
+- **Never CRM-owned:** the Organizations, BillingAccounts, and
+  BillingArrangements CRM provisions. They carry the onboarding's UID in the
+  `crm.miloapis.com/organization-onboarding-uid` label instead of an owner
+  reference, and CRM never deletes them. Deleting a CRM record never deletes
+  them.
