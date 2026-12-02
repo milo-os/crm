@@ -1,0 +1,9 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: nucleus-card
+status:
+  phase: Completing
+  (conditions[?type == 'PaymentReady']):
+    - status: "True"
+      reason: PaymentMethodReady

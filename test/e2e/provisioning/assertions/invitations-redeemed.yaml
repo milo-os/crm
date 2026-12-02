@@ -1,0 +1,16 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: nucleus-card-peter
+status:
+  phase: Redeemed
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: nucleus-invoice-peter
+spec:
+  inviterRef:
+    name: e2e-provisioning-staff
+status:
+  phase: Redeemed

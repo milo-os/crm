@@ -1,0 +1,11 @@
+# Created as e2e-provisioning-staff, so the defaulting webhook records them
+# as the inviter, and CRM as who authorized invoicing.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: nucleus-invoice-peter
+spec:
+  onboardingRef:
+    name: nucleus-invoice
+  personRef:
+    name: peter-gregory

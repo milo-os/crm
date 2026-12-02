@@ -1,0 +1,9 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: nucleus-card-peter
+spec:
+  onboardingRef:
+    name: nucleus-card
+  personRef:
+    name: peter-gregory
