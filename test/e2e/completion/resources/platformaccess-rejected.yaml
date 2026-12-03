@@ -1,0 +1,11 @@
+# The fraud system creates the customer's PlatformAccess after CRM redeemed
+# the invitation, and rejects them.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: PlatformAccess
+metadata:
+  name: e2e-erlich
+spec:
+  userRef:
+    name: e2e-erlich
+  state: Rejected
+  reason: Rejected by the fraud system

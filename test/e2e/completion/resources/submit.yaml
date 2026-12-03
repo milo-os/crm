@@ -1,0 +1,23 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingSubmission
+metadata:
+  name: e2e-completion-erlich
+spec:
+  organizationDetails:
+    displayName: Bachmanity
+    contactInfo:
+      name: Erlich Bachman
+      email: erlich@bachmanity.example
+      businessName: Bachmanity Inc.
+      address:
+        country: US
+        city: Palo Alto
+  billing:
+    contactInfo:
+      name: Bachmanity Accounts
+      email: billing@bachmanity.example
+      businessName: Bachmanity Inc.
+      address:
+        country: US
+        line1: 5230 Newell Road
+  submitted: true

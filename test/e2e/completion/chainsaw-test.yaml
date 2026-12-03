@@ -1,0 +1,109 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kyverno/chainsaw/main/.schemas/json/test-chainsaw-v1alpha1.json
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: completion
+spec:
+  description: |
+    CRM keeps the customer who redeemed the invitation approved on the
+    platform, even when the fraud system creates their PlatformAccess
+    Rejected after redemption. Once the customer submits, it makes them the
+    organization's owner, completes the onboarding when everything is ready,
+    removes their access to the submission, and emails the Opportunity
+    owner once. After completion it no longer overrides their access.
+
+    Milo's, Billing's, and the fraud system's controllers don't run in kind,
+    so the test stands in for them.
+
+  steps:
+    - name: redeem
+      description: |
+        Staff invite Erlich; he verifies his email and CRM redeems the
+        invitation. His PlatformAccess doesn't exist yet, so CRM waits.
+      try:
+        - create:
+            file: resources/setup.yaml
+        - script:
+            content: ./completed.sh namespace
+            check:
+              ($error == null): true
+        - script:
+            content: >-
+              kubectl patch user e2e-erlich --subresource=status --type=merge
+              -p '{"status":{"emailVerification":"Verified"}}'
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/redeemed.yaml
+
+    - name: approve-platform-access
+      description: |
+        The fraud system creates Erlich's PlatformAccess Rejected. CRM
+        approves it.
+      try:
+        - create:
+            file: resources/platformaccess-rejected.yaml
+        - assert:
+            file: assertions/platformaccess-approved.yaml
+
+    - name: submit
+      description: |
+        Erlich submits. CRM provisions the organization and makes him its
+        owner, and waits for Billing.
+      try:
+        - patch:
+            file: resources/submit.yaml
+        - assert:
+            file: assertions/waiting-for-billing.yaml
+      cleanup:
+        - script:
+            content: ./completed.sh cleanup
+            check:
+              ($error == null): true
+
+    - name: still-approved-while-completing
+      description: |
+        The fraud system rejects Erlich again while the onboarding is
+        Completing. CRM approves him again.
+      try:
+        - script:
+            content: ./completed.sh access Rejected
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/platformaccess-approved.yaml
+
+    - name: complete
+      description: |
+        Billing sets the account up with a card. CRM completes the onboarding, deletes Erlich's binding to his
+        submission, and emails the Opportunity owner.
+      try:
+        - script:
+            content: ./completed.sh billing-ready
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/complete.yaml
+        - script:
+            content: ./completed.sh check
+            check:
+              ($error == null): true
+        - script:
+            content: ./completed.sh delivered
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/owner-notified.yaml
+
+    - name: no-override-after-completion
+      description: |
+        An admin suspends Erlich after completion. CRM leaves it.
+      try:
+        - script:
+            content: ./completed.sh access Suspended
+            check:
+              ($error == null): true
+        - sleep:
+            duration: 5s
+        - assert:
+            file: assertions/platformaccess-suspended.yaml

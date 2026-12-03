@@ -1,0 +1,69 @@
+# The Opportunity's owner, who is emailed on completion, and the customer's
+# User. The fraud system hasn't created the customer's PlatformAccess yet.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: User
+metadata:
+  name: e2e-completion-owner
+spec:
+  email: completion-owner@datum.example
+  givenName: Monica
+---
+apiVersion: iam.miloapis.com/v1alpha1
+kind: User
+metadata:
+  name: e2e-erlich
+spec:
+  email: erlich@bachmanity.example
+  givenName: Erlich
+  familyName: Bachman
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Company
+metadata:
+  name: e2e-completion
+spec:
+  displayName: Bachmanity
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Person
+metadata:
+  name: e2e-completion-founder
+spec:
+  givenName: Erlich
+  email: erlich@bachmanity.example
+  companyRef:
+    name: e2e-completion
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Opportunity
+metadata:
+  name: e2e-completion-sale
+spec:
+  displayName: Bachmanity sale
+  companyRef:
+    name: e2e-completion
+  ownerRef:
+    name: e2e-completion-owner
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: e2e-completion
+spec:
+  companyRef:
+    name: e2e-completion
+  opportunityRef:
+    name: e2e-completion-sale
+  billing:
+    currency: USD
+    paymentArrangement: Card
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: e2e-completion-erlich
+spec:
+  onboardingRef:
+    name: e2e-completion
+  personRef:
+    name: e2e-completion-founder

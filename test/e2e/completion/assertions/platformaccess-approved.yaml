@@ -1,0 +1,8 @@
+# Staff inviting the customer is the approval: CRM overrides the rejection.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: PlatformAccess
+metadata:
+  name: e2e-erlich
+spec:
+  state: Approved
+  reason: "Approved by CRM: invited by staff to complete onboarding e2e-completion."

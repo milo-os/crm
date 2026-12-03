@@ -1,0 +1,9 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: e2e-completion
+status:
+  phase: Complete
+  (conditions[?type == 'OwnerNotified']):
+    - status: "True"
+      reason: Delivered

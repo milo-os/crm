@@ -1,0 +1,15 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: e2e-completion-erlich
+status:
+  phase: Redeemed
+  redeemedUserRef:
+    name: e2e-erlich
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: e2e-completion
+status:
+  phase: InProgress

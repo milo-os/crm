@@ -1,0 +1,17 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: e2e-completion
+status:
+  phase: Complete
+  (completionTime != null): true
+  (conditions[?type == 'AdministratorReady']):
+    - status: "True"
+      reason: Ready
+  (conditions[?type == 'PaymentReady']):
+    - status: "True"
+  (conditions[?type == 'PlatformAccessReady']):
+    - status: "True"
+  (conditions[?type == 'OwnerNotified']):
+    - status: "Unknown"
+      reason: Sending

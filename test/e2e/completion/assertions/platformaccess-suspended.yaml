@@ -1,0 +1,7 @@
+# After completion CRM no longer overrides the customer's access.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: PlatformAccess
+metadata:
+  name: e2e-erlich
+spec:
+  state: Suspended

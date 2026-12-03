@@ -1,0 +1,16 @@
+# CRM made the customer the organization's owner, and waits for Billing.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: e2e-completion
+status:
+  phase: Completing
+  (completionTime == null): true
+  (conditions[?type == 'OrganizationReady']):
+    - status: "True"
+  (conditions[?type == 'PlatformAccessReady']):
+    - status: "True"
+      reason: Approved
+  (conditions[?type == 'AdministratorReady']):
+    - status: "True"
+      reason: Ready
