@@ -1,0 +1,17 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: aviato-onboarding-jared
+status:
+  phase: Redeemed
+  redeemedUserRef:
+    name: e2e-jared
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingInvitation
+metadata:
+  name: aviato-invoiced-jared
+status:
+  phase: Redeemed
+  redeemedUserRef:
+    name: e2e-jared

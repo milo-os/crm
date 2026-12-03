@@ -1,0 +1,26 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OnboardingSubmission
+metadata:
+  name: nucleus-card-peter
+spec:
+  organizationDetails:
+    displayName: Nucleus
+    contactInfo:
+      name: Peter Gregory
+      email: peter@nucleus.example
+      businessName: Nucleus Inc.
+      address:
+        country: US
+        city: Palo Alto
+  billing:
+    contactInfo:
+      name: Nucleus Accounts
+      email: billing@nucleus.example
+      businessName: Nucleus Inc.
+      address:
+        country: US
+        line1: 1 Hacker Way
+    taxIds:
+      - type: us_ein
+        value: 12-3456789
+  submitted: true

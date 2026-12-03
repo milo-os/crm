@@ -1,0 +1,140 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/kyverno/chainsaw/main/.schemas/json/test-chainsaw-v1alpha1.json
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: provisioning
+spec:
+  description: |
+    Once the customer submits, CRM provisions what the submission describes:
+    the organization, linked to the Company; its billing account; and, for
+    Invoice, the BillingArrangement that grants invoicing. Each is named
+    after the onboarding's UID, carries its UID label, and isn't owned by it.
+
+    Milo's and Billing's controllers don't run in kind, so the test stands in
+    for them: it creates the organization's namespace, as Milo's organization
+    webhook does, and sets the billing account's status, as Billing does.
+
+  steps:
+    - name: setup
+      description: |
+        A Card and an Invoice onboarding for Nucleus. Staff send the Invoice
+        invitation as a staff User, so CRM records who authorized invoicing.
+        The customer verifies their email, and CRM redeems both invitations.
+      try:
+        - create:
+            file: resources/setup.yaml
+        - script:
+            content: ./provisioned.sh namespace nucleus-card && ./provisioned.sh namespace nucleus-invoice
+            check:
+              ($error == null): true
+        - create:
+            file: resources/invitation-card.yaml
+        - script:
+            content: >-
+              kubectl create -f resources/invitation-invoice.yaml
+              --as=e2e-provisioning-staff --as-uid=e2e-provisioning-staff
+              --as-group=system:masters --as-group=system:authenticated
+            check:
+              ($error == null): true
+        - script:
+            content: >-
+              kubectl patch user e2e-peter --subresource=status --type=merge
+              -p '{"status":{"emailVerification":"Verified"}}'
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/invitations-redeemed.yaml
+        - assert:
+            file: assertions/invoice-authorized.yaml
+      cleanup:
+        - script:
+            content: kubectl delete onboardinginvitation nucleus-invoice-peter --ignore-not-found
+            check:
+              ($error == null): true
+
+    - name: submit-and-provision
+      description: |
+        The customer submits both. CRM creates each organization and links it
+        to the Company, then creates its billing account, and waits for
+        Billing to set the account up before creating the Invoice
+        arrangement.
+      try:
+        - patch:
+            file: resources/submit-card.yaml
+        - patch:
+            file: resources/submit-invoice.yaml
+        - assert:
+            file: assertions/card-waiting-for-billing.yaml
+        - assert:
+            file: assertions/invoice-waiting-for-billing.yaml
+        - assert:
+            file: assertions/company-linked.yaml
+        - script:
+            content: ./provisioned.sh check nucleus-card
+            check:
+              ($error == null): true
+        - script:
+            content: ./provisioned.sh check nucleus-invoice
+            check:
+              ($error == null): true
+      cleanup:
+        - script:
+            content: ./provisioned.sh cleanup nucleus-card; ./provisioned.sh cleanup nucleus-invoice
+            check:
+              ($error == null): true
+
+    - name: card-becomes-payment-ready
+      description: |
+        Billing sets the Card account up. Until the customer adds a card,
+        CRM reports Billing's PaymentReady as it is; once Billing reports a
+        payment method, the onboarding is PaymentReady.
+      try:
+        - script:
+            content: >-
+              ./provisioned.sh billing nucleus-card
+              '{"status":{"phase":"Ready","conditions":[{"type":"PaymentReady","status":"False","reason":"NotConfigured","message":"No active payment method or payment terms.","lastTransitionTime":"2026-01-01T00:00:00Z"}]}}'
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/card-no-payment-method.yaml
+        - script:
+            content: >-
+              ./provisioned.sh billing nucleus-card
+              '{"status":{"conditions":[{"type":"PaymentReady","status":"True","reason":"PaymentMethodReady","message":"The default payment method is active.","lastTransitionTime":"2026-01-01T00:00:00Z"}]}}'
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/card-payment-ready.yaml
+
+    - name: invoice-needs-its-own-arrangement
+      description: |
+        Billing sets the Invoice account up and reports it PaymentReady
+        through a card, without the arrangement in effect: CRM doesn't take
+        that as invoicing granted. Once Billing reports CRM's arrangement in
+        effect, the onboarding is PaymentReady, with no payment method.
+      try:
+        - script:
+            content: >-
+              ./provisioned.sh billing nucleus-invoice
+              '{"status":{"phase":"Ready","conditions":[{"type":"PaymentReady","status":"True","reason":"PaymentMethodReady","message":"The default payment method is active.","lastTransitionTime":"2026-01-01T00:00:00Z"}]}}'
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/invoice-arrangement-not-active.yaml
+        # The account is set up, so CRM created the arrangement.
+        - script:
+            content: ./provisioned.sh check nucleus-invoice arrangement
+            check:
+              ($error == null): true
+        - script:
+            content: ./provisioned.sh arrangement-in-effect nucleus-invoice
+            check:
+              ($error == null): true
+        - assert:
+            file: assertions/invoice-payment-ready.yaml
+        # Every reconcile since submit re-applied the same names: still one
+        # organization, billing account, and arrangement per onboarding.
+        - script:
+            content: ./provisioned.sh check nucleus-card && ./provisioned.sh check nucleus-invoice arrangement
+            check:
+              ($error == null): true

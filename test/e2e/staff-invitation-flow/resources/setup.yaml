@@ -57,7 +57,8 @@ spec:
   billing:
     currency: USD
 ---
-# The recipients' Users, for the stand-in redemptions.
+# The recipients' Users. They start unverified; the test verifies their
+# email when it wants CRM to redeem their invitation.
 apiVersion: iam.miloapis.com/v1alpha1
 kind: User
 metadata:

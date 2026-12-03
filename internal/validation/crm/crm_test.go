@@ -513,6 +513,38 @@ func TestValidateOnboardingStatus(t *testing.T) {
 		})
 	}
 
+	t.Run("submission record", func(t *testing.T) {
+		withSubmissions := fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(recordObjects()...).WithObjects(
+			submission("acme-onboarding", "acme-onboarding-jane"),
+			submission("globex-onboarding", "globex-onboarding-hank"),
+		).Build()
+		record := func(submission, user string) func(*crmv1alpha1.OrganizationOnboardingStatus) {
+			return func(s *crmv1alpha1.OrganizationOnboardingStatus) {
+				s.Submission = &crmv1alpha1.OnboardingSubmissionRecord{
+					SubmissionRef: crmv1alpha1.OnboardingSubmissionReference{Name: submission},
+					SubmittedBy:   crmv1alpha1.UserReference{Name: user},
+					Time:          metav1.Now(),
+				}
+			}
+		}
+		for _, tt := range []struct {
+			name   string
+			change func(*crmv1alpha1.OrganizationOnboardingStatus)
+			want   []string
+		}{
+			{name: "this onboarding's submission, by an existing User", change: record("acme-onboarding-jane", "jane-user")},
+			{name: "missing submission", change: record("nothing", "jane-user"),
+				want: []string{`status.submission.submissionRef.name: Invalid value: "nothing": OnboardingSubmission not found`}},
+			{name: "another onboarding's submission", change: record("globex-onboarding-hank", "jane-user"),
+				want: []string{`OnboardingSubmission is for onboarding "globex-onboarding", not "acme-onboarding"`}},
+			{name: "submitted by a missing User", change: record("acme-onboarding-jane", "999"),
+				want: []string{`status.submission.submittedBy.name: Invalid value: "999": User not found`}},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				assertErrors(t, ValidateOrganizationOnboardingUpdate(ctx, withSubmissions, with(none), with(tt.change)), tt.want...)
+			})
+		}
+	})
 	t.Run("current invitation for another onboarding", func(t *testing.T) {
 		other := onboarding("globex-onboarding", "globex", "globex-sale", crmv1alpha1.OnboardingPhaseInvited)
 		updated := other.DeepCopy()

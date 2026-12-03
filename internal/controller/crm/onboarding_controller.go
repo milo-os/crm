@@ -42,6 +42,7 @@ const (
 	ReasonSuperseded          = "Superseded"
 	ReasonOnboardingCancelled = "OnboardingCancelled"
 	ReasonNotRedeemedInTime   = "NotRedeemedInTime"
+	ReasonOnboardingSubmitted = "OnboardingSubmitted"
 )
 
 // onboardingRefField is the selectable field that lists an onboarding's
@@ -69,10 +70,15 @@ const (
 //   - sends the current invitation: it locks the onboarding by moving it to
 //     Invited, creates the invitation's submission seeded from the
 //     onboarding, emails the recipient once, then marks the invitation Sent;
-//   - mirrors the Email's delivery onto the current invitation.
+//   - mirrors the Email's delivery onto the current invitation;
+//   - takes the submission as final once the customer submits it, and moves
+//     the onboarding to Completing.
 //
 // Ending an invitation, by revoking or expiring it, deletes its submission
-// and the customer's PolicyBinding, if redemption (#14) created one.
+// and the customer's PolicyBinding. The RedemptionReconciler marks the current
+// invitation redeemed; this reconciler then links the Person, grants access,
+// and moves the onboarding to InProgress, so it alone creates and deletes the
+// customer's binding.
 type OnboardingReconciler struct {
 	Client client.Client
 	// APIReader reads invitations from the API server, not the cache, so an
@@ -82,6 +88,9 @@ type OnboardingReconciler struct {
 	InvitationTTL time.Duration
 	// AccessNamespace is where customers' PolicyBindings live.
 	AccessNamespace string
+	// CustomerRole is the role a redeemer is bound to on their submission,
+	// in AccessNamespace.
+	CustomerRole string
 	// EmailNamespace is where invitation Emails are created.
 	EmailNamespace string
 	// EmailTemplate is the EmailTemplate invitations are sent with.
@@ -99,8 +108,9 @@ type OnboardingReconciler struct {
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardinginvitations/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardingsubmissions,verbs=get;list;watch;create;delete
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardingsubmissions/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=iam.miloapis.com,resources=policybindings,verbs=get;delete
-// +kubebuilder:rbac:groups=iam.miloapis.com,resources=users,verbs=get
+// +kubebuilder:rbac:groups=iam.miloapis.com,resources=policybindings,verbs=get;create;delete
+// +kubebuilder:rbac:groups=iam.miloapis.com,resources=users,verbs=get;list;watch
+// +kubebuilder:rbac:groups=crm.miloapis.com,resources=people/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=people;companies,verbs=get
 // +kubebuilder:rbac:groups=notification.miloapis.com,resources=emails,verbs=get;list;watch;create
 
@@ -136,10 +146,25 @@ func (r *OnboardingReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 		}
 	}
 
-	// The newest live invitation is current; the older ones are superseded.
+	// The newest live invitation is current, and the others are superseded;
+	// unless the customer already submitted with one, which then stays
+	// current: a replacement that arrives before CRM takes the submission as
+	// final is revoked, and the submission is kept.
 	live := liveInvitations(invitations)
+	submitted, err := r.submittedInvitation(ctx, live)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	var current *invitationState
-	if len(live) > 0 {
+	switch {
+	case submitted != nil:
+		current = submitted
+		for _, other := range live {
+			if other != submitted {
+				revoke(other, ReasonOnboardingSubmitted, fmt.Sprintf("The customer already submitted with invitation %s.", submitted.Name), now)
+			}
+		}
+	case len(live) > 0:
 		current = live[0]
 		for _, older := range live[1:] {
 			revoke(older, ReasonSuperseded, fmt.Sprintf("Superseded by invitation %s.", current.Name), now)
@@ -163,6 +188,16 @@ func (r *OnboardingReconciler) Reconcile(ctx context.Context, req reconcile.Requ
 	}
 	if err := r.syncDelivery(ctx, current); err != nil {
 		return ctrl.Result{}, err
+	}
+	// A redeemed invitation always names its redeemer; without one there is
+	// no User to grant access to or record as the submitter.
+	if current.Status.Phase == crmv1alpha1.InvitationPhaseRedeemed && current.Status.RedeemedUserRef != nil {
+		if err := r.finishRedemption(ctx, onboarding, current); err != nil {
+			return ctrl.Result{}, err
+		}
+		if err := r.acceptSubmission(ctx, onboarding, current, now); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	return requeueAtExpiry(current, now), nil
 }
@@ -313,18 +348,45 @@ func (r *OnboardingReconciler) recordTerms(ctx context.Context, onboarding *crmv
 	return nil
 }
 
+// submittedInvitation returns the live, redeemed invitation whose submission
+// the customer submitted, or nil. Only the current invitation's submission can
+// be changed, so there is at most one. It remembers each submission it reads,
+// so ending that invitation only deletes the version it checked.
+func (r *OnboardingReconciler) submittedInvitation(ctx context.Context, live []*invitationState) (*invitationState, error) {
+	for _, invitation := range live {
+		if invitation.Status.Phase != crmv1alpha1.InvitationPhaseRedeemed || invitation.Status.RedeemedUserRef == nil {
+			continue
+		}
+		submission := &crmv1alpha1.OnboardingSubmission{}
+		err := r.APIReader.Get(ctx, types.NamespacedName{Name: invitation.Name}, submission)
+		switch {
+		case apierrors.IsNotFound(err):
+			continue
+		case err != nil:
+			return nil, fmt.Errorf("reading submission %s: %w", invitation.Name, err)
+		}
+		invitation.submission = submission
+		if submission.Spec.Submitted {
+			return invitation, nil
+		}
+	}
+	return nil, nil
+}
+
 // saveInvitations writes the status of every invitation this pass changed.
-// Every one it changed has ended, so it also deletes their PolicyBinding and
-// submission.
+// Every one it changed has ended, so it also deletes their submission and
+// PolicyBinding. The submission goes first: if it changed since CRM checked
+// it, the delete is refused and nothing else is touched, so the next pass
+// decides again with the submission as it is now.
 func (r *OnboardingReconciler) saveInvitations(ctx context.Context, invitations []*invitationState) error {
 	for _, invitation := range invitations {
 		if !invitation.changed {
 			continue
 		}
-		if err := r.deleteBinding(ctx, invitation.OnboardingInvitation); err != nil {
+		if err := r.deleteSubmission(ctx, invitation); err != nil {
 			return err
 		}
-		if err := r.deleteSubmission(ctx, invitation.OnboardingInvitation); err != nil {
+		if err := r.deleteBinding(ctx, invitation.OnboardingInvitation); err != nil {
 			return err
 		}
 		if err := r.Client.Status().Update(ctx, invitation.OnboardingInvitation); err != nil {
@@ -349,13 +411,24 @@ func (r *OnboardingReconciler) deleteBinding(ctx context.Context, invitation *cr
 	return nil
 }
 
-// deleteSubmission deletes an invitation's submission, if there is one.
-func (r *OnboardingReconciler) deleteSubmission(ctx context.Context, invitation *crmv1alpha1.OnboardingInvitation) error {
+// deleteSubmission deletes an invitation's submission, if there is one. If
+// CRM read it in this pass, it deletes only that version: a submission the
+// customer changed since, for example by submitting it, makes the delete fail
+// with a conflict, and the error makes CRM reconcile again and keep it.
+func (r *OnboardingReconciler) deleteSubmission(ctx context.Context, invitation *invitationState) error {
 	submission := &crmv1alpha1.OnboardingSubmission{ObjectMeta: metav1.ObjectMeta{Name: invitation.Name}}
-	if err := r.Client.Delete(ctx, submission); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("deleting submission %s: %w", submission.Name, err)
+	var opts []client.DeleteOption
+	if checked := invitation.submission; checked != nil {
+		opts = append(opts, client.Preconditions{UID: &checked.UID, ResourceVersion: &checked.ResourceVersion})
 	}
-	return nil
+	err := r.Client.Delete(ctx, submission, opts...)
+	switch {
+	case err == nil, apierrors.IsNotFound(err):
+		return nil
+	case apierrors.IsConflict(err):
+		return fmt.Errorf("submission %s changed since CRM checked it; deciding again: %w", submission.Name, err)
+	}
+	return fmt.Errorf("deleting submission %s: %w", submission.Name, err)
 }
 
 // BindingName is the name of the PolicyBinding that gives an invitation's
@@ -386,7 +459,8 @@ func (r *OnboardingReconciler) clock() time.Time {
 }
 
 // SetupWithManager registers the controller. It reconciles an onboarding
-// whenever it or one of its invitations changes.
+// whenever it, one of its invitations or submissions, or an invitation Email
+// changes.
 func (r *OnboardingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("organizationonboarding").
@@ -399,13 +473,22 @@ func (r *OnboardingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				}
 				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: invitation.Spec.OnboardingRef.Name}}}
 			})).
-		Watches(&notificationv1alpha1.Email{}, handler.EnqueueRequestsFromMapFunc(onboardingOfEmail)).
+		Watches(&crmv1alpha1.OnboardingSubmission{}, handler.EnqueueRequestsFromMapFunc(
+			func(_ context.Context, obj client.Object) []reconcile.Request {
+				submission, ok := obj.(*crmv1alpha1.OnboardingSubmission)
+				if !ok {
+					return nil
+				}
+				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: submission.Spec.OnboardingRef.Name}}}
+			})).
+		Watches(&notificationv1alpha1.Email{}, handler.EnqueueRequestsFromMapFunc(onboardingOfAnnotation)).
 		Complete(r)
 }
 
-// onboardingOfEmail maps an Email CRM sent to its onboarding, from the
-// Email's annotation. Other Emails map to nothing.
-func onboardingOfEmail(_ context.Context, obj client.Object) []reconcile.Request {
+// onboardingOfAnnotation maps a resource CRM created for an onboarding, such
+// as an Email or a provisioned organization, to the onboarding named in its
+// annotation. Other resources map to nothing.
+func onboardingOfAnnotation(_ context.Context, obj client.Object) []reconcile.Request {
 	onboarding := obj.GetAnnotations()[onboardingAnnotation]
 	if onboarding == "" {
 		return nil
@@ -418,6 +501,10 @@ func onboardingOfEmail(_ context.Context, obj client.Object) []reconcile.Request
 type invitationState struct {
 	*crmv1alpha1.OnboardingInvitation
 	changed bool
+	// submission is its submission as CRM read it in this pass, if it did.
+	// Deleting the submission is conditional on that version, so a submit
+	// that lands after CRM checked it is never deleted.
+	submission *crmv1alpha1.OnboardingSubmission
 }
 
 // isFinished reports an onboarding the invitation controller no longer

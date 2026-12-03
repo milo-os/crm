@@ -89,7 +89,7 @@ An `OnboardingSubmission` holds everything CRM needs to set up the customer's or
 | `spec.organizationDetails`, `spec.billing` (contact, tax IDs, invoice details) | the details the customer completes | CRM seeds them; then the customer |
 | `spec.submitted` | the customer's acceptance of the whole submission, terms included | the customer |
 | `status.terms` | the terms staff agreed: the Company, the billing currency, payment arrangement, and agreement reference, and who authorized Invoice billing | CRM, copied from the onboarding when it creates the submission |
-| `status.conditions` | validation conditions; the agreement versions to accept (#14) | CRM |
+| `status.conditions` | validation conditions | CRM |
 
 The onboarding's billing is split into terms and details, and the submission reuses each half: the details in its spec, the terms in its status. The customer can't write status, so the terms need no rule of their own: IAM keeps them out of the customer's reach, and the onboarding they're copied from is locked by then. A field added to the onboarding later never reaches the customer unless CRM copies it into the submission.
 
@@ -100,8 +100,8 @@ How it works:
 - **The onboarding's details are locked once sent.** The customer's working copy is the submission, so staff changes after send would never reach it. Once sent, staff read the submission, and the customer makes any corrections.
 - **CRM locks before it seeds.** When the first invitation is sent, CRM moves the onboarding to `Invited` before creating the submission from its details. The details are then locked by the time they're copied, so no staff edit can land between the copy and the lock and be missed by the customer's submission.
 - **Locked on submit, not on a phase change.** A CEL rule on the submission makes its whole spec immutable once `spec.submitted` is `true`, in the same write. There is no window between "submitted" and CRM moving the onboarding's phase.
-- **The customer can't choose the agreement versions.** CRM puts the versions to accept in the submission's status. Submitting accepts the versions shown there, and CRM records exactly those.
-- **Submitting:** CRM checks that the submission belongs to the onboarding's current invitation and that the invitation is redeemed. It then records on the onboarding's status the submission (`submissionRef`), the submitter, the time, and the accepted agreement versions, and moves the onboarding to `Completing`. Provisioning (#15) reads the locked submission, which has everything it needs; the first administrator is the invitation's redeemer. A superseded invitation's submission no longer exists.
+- **Agreements come later.** No agreements are required yet. When they are, CRM will put the versions to accept in the submission's status, so the customer can't choose them, and record those it showed when the customer submits.
+- **Submitting:** CRM checks that the submission belongs to the onboarding's current invitation and that the invitation is redeemed. It then records on the onboarding's `status.submission` the submission (`submissionRef`), the submitter (`submittedBy`, the invitation's redeemer), and the `time`, and moves the onboarding to `Completing`, in one write. CEL makes the record write-once. Provisioning (#15) reads the locked submission, which has everything it needs; the first administrator is the invitation's redeemer. A superseded invitation's submission no longer exists. **A submit wins over a later replacement:** if staff create a new invitation after the customer submitted, but before CRM took the submission as final, CRM keeps the submitted invitation current and takes its submission, and revokes the new invitation with reason `OnboardingSubmitted`.
 - **Invoice details** are only accepted when the onboarding's payment arrangement is Invoice. The arrangement is in the submission's status, which a schema rule can't rely on, so a validating webhook reads the onboarding. It is a reference check, not a check on who is asking.
 
 ```mermaid
@@ -147,9 +147,6 @@ kind: PolicyBinding
 metadata:
   name: crm-onboarding-<invitation-uid>     # deterministic: one per invitation
   namespace: <CRM's platform IAM namespace> # where CRM's roles live
-  labels:
-    crm.miloapis.com/onboarding: acme-onboarding
-    crm.miloapis.com/invitation: acme-onboarding-jane
 spec:
   roleRef:
     name: crm.miloapis.com-onboarding-customer
@@ -166,6 +163,7 @@ spec:
       uid: 5c1d…
 ```
 
+- **No labels or annotations.** CRM finds a binding by its name, and the `resourceRef` names the submission, which has the invitation's name. A name can be longer than a label value allows, so it isn't copied into labels.
 - **One binding per invitation,** named after the invitation's UID. Creating it twice is a no-op, and revoking the invitation means deleting exactly that binding.
 - **`roleRef` and `resourceSelector` are immutable in Milo.** A binding never moves to another submission or role; a new invitation always gets a new binding.
 - **Deleting the submission removes it automatically.** Milo's `PolicyBindingAdopter` makes the binding owned by the record its `resourceRef` names, so the garbage collector deletes it with the submission, for example when the Company is deleted. CRM deletes it in every other case; see [Access lifecycle](#access-lifecycle).
@@ -248,7 +246,8 @@ sequenceDiagram
     autonumber
     actor Staff
     participant M as Milo API server
-    participant RC as CRM invitation controller
+    participant RC as CRM onboarding controller
+    participant RD as CRM redemption controller
     participant E as Milo Email
     actor C as Customer
     participant U as Milo User
@@ -260,22 +259,28 @@ sequenceDiagram
     RC->>M: create OnboardingSubmission (seeded)
     RC->>E: send email (named after the invitation's UID: sent once)
     RC->>M: invitation Sent, expiresAt = +7 days<br/>onboarding → Invited
-    RC->>U: look up verified Users with the recipient's email
+    M-->>RD: invitation Sent (watch)
+    RD->>U: look up verified Users with the recipient's email
     alt exactly one verified User already matches
-        RC->>RC: redeem now
+        RD->>RD: redeem now
     end
     C->>M: open link, sign in or sign up, verify email
-    M-->>RC: User created, verified, or changed (watch)
-    RC->>RC: exactly one verified User whose email<br/>matches the current invitation's recipient?
-    RC->>M: invitation.status.redeemedUserRef, phase Redeemed<br/>Person.status.userRef
+    M-->>RD: User created, verified, or changed (watch)
+    RD->>RD: exactly one verified User whose email<br/>matches the current invitation's recipient?
+    RD->>M: invitation.status.redeemedUserRef, phase Redeemed
+    M-->>RC: invitation Redeemed (watch)
+    RC->>M: Person.status.userRef
     RC->>U: re-read the User: still verified, email still matches?
     RC->>M: create PolicyBinding (customer role, this submission)
     RC->>M: re-read the invitation: still current and not revoked?<br/>if not, delete the binding
-    RC->>M: approve PlatformAccess (as the main design describes)<br/>onboarding → InProgress
+    RC->>M: onboarding → InProgress
     C->>M: GET the submission (now authorized)
 ```
 
 - **Redeeming** means the verified User is recorded on the current invitation and gets the binding. It happens as soon as the match exists, whether the User signed up after the email or already existed.
+- **Two controllers, one writer of bindings.** The redemption controller watches Users and only marks the current invitation redeemed. The onboarding controller then links the Person, grants access, and moves the onboarding to `InProgress`. It also deletes bindings when invitations end, and handles one onboarding at a time, so a binding is never granted in parallel with the supersede or revoke that ends it.
+- **Platform access is #16's.** Approving the redeemed User's PlatformAccess happens at completion, not at redemption.
+- **Only before the deadline.** An invitation past its `expiresAt` is never redeemed, even while it is still marked `Sent` because CRM hasn't expired it yet.
 - **The email must be verified.** The redemption check (`redeemerMatches`, enforced by the #11 webhook) requires `status.emailVerification: Verified`. Milo's email-verification enforcement is off by default, so being signed in alone is not enough.
 - **Emails are matched ignoring case.** Milo doesn't normalise `User.spec.email`, so a field selector can miss a User whose stored email has different case. CRM keeps its own index of Users by lower-cased email, as Milo's `UserInvitation` controller does, and compares both sides lower-cased.
 - **Exactly one User must match.** If more than one verified User has the recipient's email, CRM doesn't guess. It redeems no one and sets a condition on the invitation for staff to resolve.
@@ -317,7 +322,7 @@ stateDiagram-v2
 
 ## What the customer can see
 
-The customer can read exactly one record: their submission. It holds the details they're completing, and, for display, the agreed currency and arrangement, the agreement versions to accept, and validation conditions. It names its onboarding and invitation, which are internal names, not sales data.
+The customer can read exactly one record: their submission. It holds the details they're completing, and, for display, the agreed terms and validation conditions. It names its onboarding and invitation, which are internal names, not sales data.
 
 They can't read the onboarding, the Company, Opportunity, People, notes, or anyone else's submission: their role grants nothing else, and there is no `list`.
 
@@ -326,14 +331,14 @@ They can't read the onboarding, the Company, Opportunity, People, notes, or anyo
 The other protections are described where they apply: the links grant nothing, a replaced customer's leftover access reaches nothing CRM reads, attribution can't be forged, and the webhooks fail closed. Two points stand on their own:
 
 - **Email ownership is the trust anchor.** Access requires a verified email equal to the invitation's recipient. A takeover of that mailbox is a takeover of the onboarding, which is the same trust Milo's own invitations place in email.
-- **CRM's own identity needs only:**
+- **CRM's identity.** For these actions CRM's controllers use:
   - `create`, `get`, and `delete` on PolicyBindings in its namespace;
   - `get`, `list`, and `watch` on Users;
   - `create` on Email;
-  - `create` on submissions, and status `update` on its kinds;
-  - the PlatformAccess transition the main design describes.
+  - `create` and `delete` on submissions, and status `update` on its kinds and on People;
+  - at completion (#16), the PlatformAccess transition the main design describes.
 
-  It never needs `system:masters`, and never impersonates the customer.
+  Like every platform service, CRM connects to Milo with a `system:masters` client certificate, which is also what lets it create the customer's organization without becoming its owner (see the main design's [Platform access and first administrator](opportunity-led-onboarding.md#platform-access-and-first-administrator)). Its RBAC role lists what each controller uses, for review. CRM never impersonates the customer.
 
 ## What changes in the API
 
@@ -341,14 +346,15 @@ These changes land with the issues that implement the actions, not in #12:
 
 | Resource | Change | Issue |
 |---|---|---|
-| `OnboardingSubmission` | new kind: the customer's details and `spec.submitted` in spec, with a CEL lock on submit; the onboarding's terms in `status.terms`; the agreement versions to display | #13 creates it on send; #14 the customer journey |
+| `OnboardingSubmission` | new kind: the customer's details and `spec.submitted` in spec, with a CEL lock on submit; the onboarding's terms in `status.terms` | #13 creates it on send; #14 the customer journey |
 | `OnboardingInvitation` | staff create it; `status.inviterRef` moves to `spec.inviterRef` (recorded by the defaulter, immutable); add `spec.revoked`; `recipientEmail` defaults from the Person | #13 |
 | `OrganizationOnboarding` | add `spec.cancelled` (staff only, can't be undone); the details lock once sent, not just the billing terms (a change to the #11 CEL lock) | #13 |
-| `OrganizationOnboarding` | status records the submission, submitter, time, and accepted agreement versions | #14 |
+| `OrganizationOnboarding` | `status.submission` records the submission, the submitter, and the time; write-once | #14 |
 | `OrganizationOnboarding` | CRM records the first send's inviter as the invoice authorizer when the arrangement is Invoice | #13 |
 | Roles | the admin role gains invitation `create` and `update`, reads submissions, and loses onboarding `delete`; the viewer role reads submissions; new `crm.miloapis.com-onboarding-customer` | #13 |
-| Webhooks | the defaulter records the inviter and defaults the recipient email; the validating webhook checks the inviter, submissions' references, and invoice details | #13, #14 |
-| Controllers | invitation (current, submission, email, expiry, revoke), redemption (match, binding, PlatformAccess), submission, cancellation | #13, #14 |
+| Webhooks | the defaulter records the inviter and defaults the recipient email; the validating webhook checks the inviter, submissions' references, and invoice details (#13); a customer's change needs the current, redeemed invitation, and submitting needs the required details (#14) | #13, #14 |
+| Controllers | onboarding (current, submission, email, expiry, revoke, cancellation; access and submit in #14); redemption (match and redeem) | #13, #14 |
+| Agreements | the versions to accept on the submission, and those accepted on the onboarding | later, once agreements exist |
 
 ## What changes in the main design
 
@@ -360,4 +366,4 @@ These changes land with the issues that implement the actions, not in #12:
 
 1. **The customer can reach a platform-scoped record (before this is Accepted).** The whole customer path rests on it. On a test cluster, confirm that Milo's authorizer honours a `resourceRef` binding on a platform-scoped CRM kind for a customer's token, and that the cloud portal can call the platform scope with the customer's session.
 2. **The namespace for CRM's roles and bindings.** Platform roles and bindings are namespaced in Milo; confirm the namespace CRM's IAM component deploys into.
-3. **The PlatformAccess transition** that approves the redeemed User, as the main design's open dependency describes.
+3. **The PlatformAccess transition** that approves the redeemed User at completion (#16), as the main design's open dependency describes.

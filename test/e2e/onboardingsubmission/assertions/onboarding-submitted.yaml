@@ -1,0 +1,12 @@
+# CRM took the submission as final: it recorded it, and who submitted it.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: aviato-onboarding
+status:
+  phase: Completing
+  submission:
+    submissionRef:
+      name: aviato-onboarding-jared
+    submittedBy:
+      name: e2e-jared

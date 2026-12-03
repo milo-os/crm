@@ -1,0 +1,20 @@
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: nucleus-invoice
+status:
+  phase: Completing
+  (organizationRef != null): true
+  (billingAccountRef != null): true
+  (conditions[?type == 'OrganizationReady']):
+    - status: "True"
+      reason: Ready
+  (conditions[?type == 'BillingAccountReady']):
+    - status: "False"
+      reason: Provisioning
+  (conditions[?type == 'BillingArrangementReady']):
+    - status: "False"
+      reason: WaitingForBillingAccount
+  (conditions[?type == 'PaymentReady']):
+    - status: "False"
+      reason: WaitingForBillingAccount

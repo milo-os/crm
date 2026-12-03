@@ -1,0 +1,20 @@
+# CRM created the organization and billing account, and waits for Billing to
+# set the account up.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: nucleus-card
+status:
+  phase: Completing
+  (organizationRef != null): true
+  (billingAccountRef != null): true
+  (conditions[?type == 'OrganizationReady']):
+    - status: "True"
+      reason: Ready
+  (conditions[?type == 'BillingAccountReady']):
+    - status: "False"
+      reason: Provisioning
+  (conditions[?type == 'PaymentReady']):
+    - status: "False"
+      reason: WaitingForBillingAccount
+  (length(conditions[?type == 'BillingArrangementReady'])): 0

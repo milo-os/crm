@@ -15,6 +15,7 @@ import (
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -131,6 +132,7 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				LeaderElection:          enableLeaderElection,
 				LeaderElectionID:        "crm.miloapis.com",
 				LeaderElectionNamespace: leaderElectionNamespace,
+				Cache:                   cache.Options{ByObject: crmcontroller.ProvisionedCacheOptions()},
 			})
 			if err != nil {
 				return fmt.Errorf("starting manager: %w", err)
@@ -140,16 +142,28 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				return fmt.Errorf("creating example Resource controller: %w", err)
 			}
 
-			if err = (&crmcontroller.OnboardingReconciler{
+			onboardings := &crmcontroller.OnboardingReconciler{
 				Client:          mgr.GetClient(),
 				APIReader:       mgr.GetAPIReader(),
 				InvitationTTL:   serverConfig.Onboarding.InvitationTTL.Duration,
 				AccessNamespace: serverConfig.Onboarding.AccessNamespace,
+				CustomerRole:    serverConfig.Onboarding.CustomerRole,
 				EmailNamespace:  serverConfig.Onboarding.EmailNamespace,
 				EmailTemplate:   serverConfig.Onboarding.EmailTemplate,
 				OnboardingURL:   serverConfig.Onboarding.OnboardingURL,
-			}).SetupWithManager(mgr); err != nil {
+			}
+			if err = onboardings.SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating onboarding controller: %w", err)
+			}
+			if err = (&crmcontroller.RedemptionReconciler{OnboardingReconciler: onboardings}).SetupWithManager(mgr); err != nil {
+				return fmt.Errorf("creating redemption controller: %w", err)
+			}
+
+			if err = (&crmcontroller.ProvisioningReconciler{
+				Client:    mgr.GetClient(),
+				APIReader: mgr.GetAPIReader(),
+			}).SetupWithManager(mgr); err != nil {
+				return fmt.Errorf("creating provisioning controller: %w", err)
 			}
 
 			if err = (&crmcontroller.PersonReconciler{

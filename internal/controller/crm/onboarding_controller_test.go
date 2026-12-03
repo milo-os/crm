@@ -14,10 +14,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
 	notificationv1alpha1 "go.miloapis.com/milo/pkg/apis/notification/v1alpha1"
+	resourcemanagerv1alpha1 "go.miloapis.com/milo/pkg/apis/resourcemanager/v1alpha1"
 
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
 )
@@ -27,6 +30,7 @@ const (
 	accessNamespace = "milo-system"
 	emailNamespace  = "milo-system"
 	staffUser       = "340583683847097153"
+	customerRole    = "crm.miloapis.com-onboarding-customer"
 )
 
 var now = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -34,7 +38,8 @@ var now = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 func testScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{crmv1alpha1.AddToScheme, iamv1alpha1.AddToScheme, notificationv1alpha1.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{crmv1alpha1.AddToScheme, iamv1alpha1.AddToScheme, notificationv1alpha1.AddToScheme,
+		resourcemanagerv1alpha1.AddToScheme, billingv1alpha1.AddToScheme} {
 		if err := add(s); err != nil {
 			t.Fatal(err)
 		}
@@ -45,14 +50,30 @@ func testScheme(t *testing.T) *runtime.Scheme {
 // reconciler runs against a fake API server holding objs.
 func reconciler(t *testing.T, objs ...client.Object) (*OnboardingReconciler, client.Client) {
 	t.Helper()
+	return reconcilerWith(t, interceptor.Funcs{}, objs...)
+}
+
+// reconcilerWith is reconciler with funcs intercepting the fake API server's
+// calls, to make something happen at an exact moment of a reconcile.
+func reconcilerWith(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) (*OnboardingReconciler, client.Client) {
+	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
+		WithInterceptorFuncs(funcs).
 		WithObjects(objs...).
-		WithStatusSubresource(&crmv1alpha1.OrganizationOnboarding{}, &crmv1alpha1.OnboardingInvitation{}, &crmv1alpha1.OnboardingSubmission{}).
+		WithStatusSubresource(&crmv1alpha1.OrganizationOnboarding{}, &crmv1alpha1.OnboardingInvitation{},
+			&crmv1alpha1.OnboardingSubmission{}, &crmv1alpha1.Person{}).
 		WithIndex(&crmv1alpha1.OnboardingInvitation{}, onboardingRefField, func(obj client.Object) []string {
 			return []string{obj.(*crmv1alpha1.OnboardingInvitation).Spec.OnboardingRef.Name}
 		}).
+		// The email indexes redemption registers on the manager.
+		WithIndex(&iamv1alpha1.User{}, userEmailIndex, func(obj client.Object) []string {
+			return []string{emailKey(obj.(*iamv1alpha1.User).Spec.Email)}
+		}).
+		WithIndex(&crmv1alpha1.OnboardingInvitation{}, invitationRecipientIndex, func(obj client.Object) []string {
+			return []string{emailKey(obj.(*crmv1alpha1.OnboardingInvitation).Spec.RecipientEmail)}
+		}).
 		Build()
-	return &OnboardingReconciler{Client: c, APIReader: c, InvitationTTL: ttl, AccessNamespace: accessNamespace,
+	return &OnboardingReconciler{Client: c, APIReader: c, InvitationTTL: ttl, AccessNamespace: accessNamespace, CustomerRole: customerRole,
 		EmailNamespace: emailNamespace, EmailTemplate: "crm.miloapis.com-onboarding-invitation", OnboardingURL: "https://cloud.example/onboarding/",
 		now: func() time.Time { return now }}, c
 }

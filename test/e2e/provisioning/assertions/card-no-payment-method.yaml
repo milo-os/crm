@@ -1,0 +1,13 @@
+# Billing set the account up, but the customer has no card yet: CRM mirrors
+# Billing's PaymentReady.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: nucleus-card
+status:
+  (conditions[?type == 'BillingAccountReady']):
+    - status: "True"
+      reason: Ready
+  (conditions[?type == 'PaymentReady']):
+    - status: "False"
+      reason: NotConfigured

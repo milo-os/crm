@@ -100,10 +100,11 @@ spec:
                             maxLength: 128
                             type: string
                           country:
-                            description: |
+                            description: |-
                               Country is the ISO 3166-1 alpha-2 country code, such as US or GB. It
                               is optional so a partly entered address can be saved, but the
-                              Organization and the BillingAccount require it.
+                              Organization and the BillingAccount require it, so a submission with
+                              an address needs its country to be submitted.
                             type: string
                             x-kubernetes-validations:
                             - message: must be a two-letter country code, such as
@@ -134,12 +135,15 @@ spec:
                       email:
                         description: |-
                           Email is the billing contact's email. It receives billing
-                          notifications, and invoices when invoiceEmails is empty.
+                          notifications, and invoices when invoiceEmails is empty. Billing only
+                          accepts letters, digits, and . _ % + - before the @, so CRM accepts no
+                          more.
                         maxLength: 254
                         type: string
                         x-kubernetes-validations:
-                        - message: must be an email address, such as jane@example.com
-                          rule: self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')
+                        - message: 'must be an email address Billing accepts: letters,
+                            digits, and . _ % + - before the @, such as jane@example.com'
+                          rule: self.matches('^[a-zA-Z0-9%+_-]+([.][a-zA-Z0-9%+_-]+)*@[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*[.][a-zA-Z]{2,}$')
                       invoiceEmails:
                         description: |-
                           InvoiceEmails is where invoices are emailed. It allows one entry:
@@ -149,8 +153,9 @@ spec:
                           maxLength: 254
                           type: string
                           x-kubernetes-validations:
-                          - message: must be an email address, such as jane@example.com
-                            rule: self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')
+                          - message: 'must be an email address Billing accepts: letters,
+                              digits, and . _ % + - before the @, such as jane@example.com'
+                            rule: self.matches('^[a-zA-Z0-9%+_-]+([.][a-zA-Z0-9%+_-]+)*@[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*[.][a-zA-Z]{2,}$')
                         maxItems: 1
                         type: array
                         x-kubernetes-list-type: set
@@ -176,12 +181,14 @@ spec:
                       accountsPayableEmail:
                         description: |-
                           AccountsPayableEmail receives invoices in addition to the billing
-                          contact.
+                          contact. Billing only accepts a plain address with letters, digits,
+                          and . _ % + - before the @, so CRM accepts no more.
                         maxLength: 254
                         type: string
                         x-kubernetes-validations:
-                        - message: must be an email address, such as jane@example.com
-                          rule: self.matches('^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$')
+                        - message: 'must be an email address Billing accepts: letters,
+                            digits, and . _ % + - before the @, such as jane@example.com'
+                          rule: self.matches('^[a-zA-Z0-9%+_-]+([.][a-zA-Z0-9%+_-]+)*@[a-zA-Z0-9-]+([.][a-zA-Z0-9-]+)*[.][a-zA-Z]{2,}$')
                       purchaseOrderNumber:
                         description: |-
                           PurchaseOrderNumber is the customer's purchase order number, printed
@@ -315,10 +322,11 @@ spec:
                             maxLength: 128
                             type: string
                           country:
-                            description: |
+                            description: |-
                               Country is the ISO 3166-1 alpha-2 country code, such as US or GB. It
                               is optional so a partly entered address can be saved, but the
-                              Organization and the BillingAccount require it.
+                              Organization and the BillingAccount require it, so a submission with
+                              an address needs its country to be submitted.
                             type: string
                             x-kubernetes-validations:
                             - message: must be a two-letter country code, such as
@@ -359,9 +367,8 @@ spec:
                     type: object
                   displayName:
                     description: |-
-                      DisplayName is the organization's human-readable name.
-
-                      business name, then their name, as the cloud portal does.
+                      DisplayName is the organization's human-readable name. A submission
+                      needs it to be submitted.
                     maxLength: 256
                     type: string
                     x-kubernetes-validations:
@@ -383,17 +390,19 @@ spec:
               CRM. Staff roles can read it but not change it, so clients can't set
               completion state. Fields may change once the action API is built.
 
-              agreement versions they accepted.
-
-              The links to what the onboarding created can't be changed or removed once
-              set; currentInvitationRef can, since a resend or replacement moves it.
+              The submission record and the links to what the onboarding created can't
+              be changed or removed once set; currentInvitationRef can, since a resend or
+              replacement moves it.
             properties:
               billingAccountRef:
-                description: |
+                description: |-
                   BillingAccountRef is the BillingAccount this onboarding created, in the
                   organization's namespace. Deleting the onboarding never deletes it. It
                   must exist in the namespace of organizationRef, which must be set.
                   Once set, it can't be changed or removed.
+
+                  CRM sets it once it has created the billing account from the
+                  submission.
                 properties:
                   name:
                     description: Name is the BillingAccount's name.
@@ -416,10 +425,27 @@ spec:
                 type: string
               conditions:
                 description: |-
-                  Conditions report progress and anything blocking it, such as billing
-                  or organization readiness.
+                  Conditions report progress and anything blocking it. Once the
+                  onboarding is submitted, CRM provisions what the submission describes
+                  and reports each resource in its own condition:
 
-                  built.
+                    - OrganizationReady: the organization exists with the submission's
+                      details and is linked to the Company.
+                    - BillingAccountReady: the billing account exists with the
+                      submission's currency and billing details.
+                    - BillingArrangementReady: Invoice only. The Invoice
+                      BillingArrangement exists and Billing reports it Active; a scheduled
+                      arrangement doesn't count.
+                    - PaymentReady: Billing reports the billing account PaymentReady. For
+                      Card, once the customer adds a payment method; for Invoice, it also
+                      needs BillingArrangementReady, so an unrelated card isn't taken as
+                      proof invoicing was granted.
+
+                  A condition is False with reason ObjectExists when a resource with the
+                  expected name exists but wasn't created by this onboarding (CRM leaves
+                  it untouched and waits for staff to resolve it), and ApplyFailed when
+                  the write was refused (CRM retries). Completion (#16) adds its own
+                  conditions.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -538,12 +564,14 @@ spec:
                 format: int64
                 type: integer
               organizationRef:
-                description: |
+                description: |-
                   OrganizationRef is the organization this onboarding created. It stays
                   linked after completion; deleting the onboarding never deletes it. The
                   organization must exist and be one the onboarding's Company links in
                   spec.organizationRefs, so CRM links it there first. Once set, it can't
                   be changed or removed.
+
+                  CRM sets it once it has created the organization from the submission.
                 properties:
                   name:
                     description: Name is the organization's name.
@@ -571,8 +599,65 @@ spec:
                 - Complete
                 - Cancelled
                 type: string
+              submission:
+                description: |-
+                  Submission records the customer's submission: which one, who submitted
+                  it, and when. CRM records it when it
+                  takes the current invitation's submission as final, and moves the
+                  onboarding to Completing in the same write. Once set, it can't be
+                  changed or removed.
+                properties:
+                  submissionRef:
+                    description: |-
+                      SubmissionRef is the submission, which belongs to the onboarding's
+                      current invitation. Provisioning reads it.
+                    properties:
+                      name:
+                        description: Name is the OnboardingSubmission's name.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                        x-kubernetes-validations:
+                        - message: 'must be a valid OnboardingSubmission name: lowercase
+                            letters, digits, ''-'', and ''.'', starting and ending
+                            with a letter or digit'
+                          rule: self.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$')
+                    required:
+                    - name
+                    type: object
+                  submittedBy:
+                    description: |-
+                      SubmittedBy is the User who submitted it: the invitation's redeemer,
+                      the only User who can write the submission. They become the
+                      organization's first administrator.
+                    properties:
+                      name:
+                        description: Name is the User's name.
+                        maxLength: 253
+                        minLength: 1
+                        type: string
+                        x-kubernetes-validations:
+                        - message: 'must be a valid User name: lowercase letters,
+                            digits, ''-'', and ''.'', starting and ending with a letter
+                            or digit'
+                          rule: self.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$')
+                    required:
+                    - name
+                    type: object
+                  time:
+                    description: Time is when CRM took the submission as final.
+                    format: date-time
+                    type: string
+                required:
+                - submissionRef
+                - submittedBy
+                - time
+                type: object
             type: object
             x-kubernetes-validations:
+            - message: submission can't be changed or removed once recorded
+              rule: '!has(oldSelf.submission) || (has(self.submission) && self.submission
+                == oldSelf.submission)'
             - message: organizationRef can't be changed or removed once set
               rule: '!has(oldSelf.organizationRef) || (has(self.organizationRef) &&
                 self.organizationRef == oldSelf.organizationRef)'

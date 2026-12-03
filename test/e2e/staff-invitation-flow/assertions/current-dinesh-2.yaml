@@ -3,6 +3,6 @@ kind: OrganizationOnboarding
 metadata:
   name: eklow-onboarding
 status:
-  phase: Invited
+  phase: InProgress
   currentInvitationRef:
     name: eklow-onboarding-dinesh-2

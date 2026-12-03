@@ -1,0 +1,77 @@
+# The Opportunity's owner, the staff User who sends the Invoice invitation (so
+# CRM records them as authorizing invoicing), and the customer's User.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: User
+metadata:
+  name: e2e-provisioning-owner
+spec:
+  email: provisioning-owner@datum.example
+---
+apiVersion: iam.miloapis.com/v1alpha1
+kind: User
+metadata:
+  name: e2e-provisioning-staff
+spec:
+  email: provisioning-staff@datum.example
+---
+apiVersion: iam.miloapis.com/v1alpha1
+kind: User
+metadata:
+  name: e2e-peter
+spec:
+  email: peter@nucleus.example
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Company
+metadata:
+  name: nucleus
+spec:
+  displayName: Nucleus
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Person
+metadata:
+  name: peter-gregory
+spec:
+  givenName: Peter
+  email: peter@nucleus.example
+  companyRef:
+    name: nucleus
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: Opportunity
+metadata:
+  name: nucleus-sale
+spec:
+  displayName: Nucleus sale
+  companyRef:
+    name: nucleus
+  ownerRef:
+    name: e2e-provisioning-owner
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: nucleus-card
+spec:
+  companyRef:
+    name: nucleus
+  opportunityRef:
+    name: nucleus-sale
+  billing:
+    currency: USD
+    paymentArrangement: Card
+---
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: nucleus-invoice
+spec:
+  companyRef:
+    name: nucleus
+  opportunityRef:
+    name: nucleus-sale
+  billing:
+    currency: USD
+    paymentArrangement: Invoice
+    agreementReference: MSA-NUCLEUS-1

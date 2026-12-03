@@ -1,7 +1,19 @@
-# CRM names bindings after the invitation's UID, so this matches by label.
+# CRM names bindings after the invitation's UID, so this waits for the
+# customer role bound to e2e-monica, on the invitation's submission; binding.sh
+# then checks every field, UIDs included.
 apiVersion: iam.miloapis.com/v1alpha1
 kind: PolicyBinding
 metadata:
   namespace: milo-system
-  labels:
-    crm.miloapis.com/invitation: eklow-onboarding-monica
+spec:
+  roleRef:
+    name: crm.miloapis.com-onboarding-customer
+    namespace: milo-system
+  subjects:
+    - kind: User
+      name: e2e-monica
+  resourceSelector:
+    resourceRef:
+      apiGroup: crm.miloapis.com
+      kind: OnboardingSubmission
+      name: eklow-onboarding-monica

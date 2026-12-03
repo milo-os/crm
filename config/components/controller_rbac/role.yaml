@@ -15,8 +15,13 @@ rules:
   - billing.miloapis.com
   resources:
   - billingaccounts
+  - billingarrangements
   verbs:
+  - create
   - get
+  - list
+  - patch
+  - watch
 - apiGroups:
   - coordination.k8s.io
   resources:
@@ -29,9 +34,11 @@ rules:
   - crm.miloapis.com
   resources:
   - companies
-  - opportunities
   verbs:
   - get
+  - list
+  - update
+  - watch
 - apiGroups:
   - crm.miloapis.com
   resources:
@@ -47,6 +54,7 @@ rules:
   - onboardinginvitations/status
   - onboardingsubmissions/status
   - organizationonboardings/status
+  - people/status
   verbs:
   - get
   - patch
@@ -61,6 +69,12 @@ rules:
   - get
   - list
   - watch
+- apiGroups:
+  - crm.miloapis.com
+  resources:
+  - opportunities
+  verbs:
+  - get
 - apiGroups:
   - crm.miloapis.com
   resources:
@@ -116,6 +130,7 @@ rules:
   resources:
   - policybindings
   verbs:
+  - create
   - delete
   - get
 - apiGroups:
@@ -124,6 +139,8 @@ rules:
   - users
   verbs:
   - get
+  - list
+  - watch
 - apiGroups:
   - notification.miloapis.com
   resources:
@@ -138,4 +155,8 @@ rules:
   resources:
   - organizations
   verbs:
+  - create
   - get
+  - list
+  - patch
+  - watch
