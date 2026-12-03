@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -21,6 +22,8 @@ import (
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 	billingapply "go.miloapis.com/billing/applyconfiguration/api/v1alpha1"
+	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
+	notificationv1alpha1 "go.miloapis.com/milo/pkg/apis/notification/v1alpha1"
 	resourcemanagerv1alpha1 "go.miloapis.com/milo/pkg/apis/resourcemanager/v1alpha1"
 
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
@@ -52,10 +55,30 @@ func provisioner(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) (
 		WithInterceptorFuncs(funcs).
 		WithObjects(objs...).
 		WithStatusSubresource(&crmv1alpha1.OrganizationOnboarding{}, &crmv1alpha1.OnboardingSubmission{},
-			&billingv1alpha1.BillingAccount{}, &billingv1alpha1.BillingArrangement{}).
+			&billingv1alpha1.BillingAccount{}, &billingv1alpha1.BillingArrangement{},
+			&resourcemanagerv1alpha1.OrganizationMembership{}, &notificationv1alpha1.Email{}).
+		// The indexes the PlatformAccessReconciler registers on the manager.
+		WithIndex(&iamv1alpha1.PlatformAccess{}, platformAccessUserIndex, func(obj client.Object) []string {
+			return []string{obj.(*iamv1alpha1.PlatformAccess).Spec.UserRef.Name}
+		}).
+		WithIndex(&crmv1alpha1.OnboardingInvitation{}, redeemedUserIndex, func(obj client.Object) []string {
+			if ref := obj.(*crmv1alpha1.OnboardingInvitation).Status.RedeemedUserRef; ref != nil {
+				return []string{ref.Name}
+			}
+			return nil
+		}).
 		Build()
-	return &ProvisioningReconciler{Client: c, APIReader: c}, c
+	return &ProvisioningReconciler{Client: c, APIReader: c,
+		OwnerRole: ownerRole, OwnerRoleNamespace: ownerRoleNamespace, AccessNamespace: accessNamespace,
+		EmailNamespace: emailNamespace, CompletionEmailTemplate: "emailtemplates.notification.miloapis.com-organizationonboardingcompletedemailtemplate",
+		StaffPortalURL: "https://staff.datum.net/",
+		now:            func() time.Time { return now }}, c
 }
+
+const (
+	ownerRole          = "owner"
+	ownerRoleNamespace = "datum-cloud"
+)
 
 func provision(t *testing.T, r *ProvisioningReconciler, name string) reconcile.Result {
 	t.Helper()
@@ -284,8 +307,11 @@ func TestAnOrganizationNotCreatedByTheOnboardingIsLeftUntouched(t *testing.T) {
 	}
 }
 
+// TestProvisioningOnlyWhileCompleting covers the phases where CRM does
+// nothing; a Complete onboarding only notifies its owner, which
+// TestCompletingAnOnboarding covers.
 func TestProvisioningOnlyWhileCompleting(t *testing.T) {
-	for _, phase := range []crmv1alpha1.OnboardingPhase{crmv1alpha1.OnboardingPhaseInProgress, crmv1alpha1.OnboardingPhaseComplete, crmv1alpha1.OnboardingPhaseCancelled} {
+	for _, phase := range []crmv1alpha1.OnboardingPhase{crmv1alpha1.OnboardingPhaseInProgress, crmv1alpha1.OnboardingPhaseCancelled} {
 		t.Run(string(phase), func(t *testing.T) {
 			o, s, company := submitted(crmv1alpha1.PaymentArrangementCard)
 			o.Status.Phase = phase

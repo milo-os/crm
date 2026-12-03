@@ -73,11 +73,6 @@ rules:
   - crm.miloapis.com
   resources:
   - opportunities
-  verbs:
-  - get
-- apiGroups:
-  - crm.miloapis.com
-  resources:
   - organizationonboardings
   verbs:
   - get
@@ -128,6 +123,15 @@ rules:
 - apiGroups:
   - iam.miloapis.com
   resources:
+  - platformaccesses
+  verbs:
+  - get
+  - list
+  - update
+  - watch
+- apiGroups:
+  - iam.miloapis.com
+  resources:
   - policybindings
   verbs:
   - create
@@ -150,6 +154,14 @@ rules:
   - get
   - list
   - watch
+- apiGroups:
+  - resourcemanager.miloapis.com
+  resources:
+  - organizationmemberships
+  verbs:
+  - create
+  - get
+  - update
 - apiGroups:
   - resourcemanager.miloapis.com
   resources:

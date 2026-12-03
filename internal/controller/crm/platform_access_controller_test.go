@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package crm
+
+import (
+	"context"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
+
+	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
+)
+
+func accessApprover(t *testing.T, objs ...client.Object) (*PlatformAccessReconciler, client.Client) {
+	t.Helper()
+	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
+		WithObjects(objs...).
+		WithStatusSubresource(&crmv1alpha1.OrganizationOnboarding{}, &crmv1alpha1.OnboardingInvitation{}).
+		WithIndex(&iamv1alpha1.PlatformAccess{}, platformAccessUserIndex, func(obj client.Object) []string {
+			return []string{obj.(*iamv1alpha1.PlatformAccess).Spec.UserRef.Name}
+		}).
+		WithIndex(&crmv1alpha1.OnboardingInvitation{}, redeemedUserIndex, func(obj client.Object) []string {
+			if ref := obj.(*crmv1alpha1.OnboardingInvitation).Status.RedeemedUserRef; ref != nil {
+				return []string{ref.Name}
+			}
+			return nil
+		}).
+		Build()
+	return &PlatformAccessReconciler{Client: c}, c
+}
+
+// redeemed is an onboarding in phase whose current invitation the submitter
+// redeemed.
+func redeemed(phase crmv1alpha1.OnboardingPhase) (*crmv1alpha1.OrganizationOnboarding, *crmv1alpha1.OnboardingInvitation) {
+	o := onboarding("acme-onboarding", phase)
+	i := invitation("acme-onboarding-jane", o.Name, crmv1alpha1.InvitationPhaseRedeemed, 0)
+	i.Status.RedeemedUserRef = &crmv1alpha1.UserReference{Name: submitter}
+	o.Status.CurrentInvitationRef = &crmv1alpha1.OnboardingInvitationReference{Name: i.Name}
+	return o, i
+}
+
+func approve(t *testing.T, r *PlatformAccessReconciler, name string) {
+	t.Helper()
+	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: name}}); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+}
+
+func getPlatformAccess(t *testing.T, c client.Client, user string) *iamv1alpha1.PlatformAccess {
+	t.Helper()
+	access := &iamv1alpha1.PlatformAccess{}
+	if err := c.Get(context.Background(), types.NamespacedName{Name: user}, access); err != nil {
+		t.Fatal(err)
+	}
+	return access
+}
+
+func TestTheRedeemerIsApproved(t *testing.T) {
+	for _, phase := range []crmv1alpha1.OnboardingPhase{crmv1alpha1.OnboardingPhaseInProgress, crmv1alpha1.OnboardingPhaseCompleting} {
+		for _, state := range []iamv1alpha1.PlatformAccessState{iamv1alpha1.PlatformAccessStatePending, iamv1alpha1.PlatformAccessStateRejected, iamv1alpha1.PlatformAccessStateSuspended} {
+			t.Run(string(phase)+"/"+string(state), func(t *testing.T) {
+				o, i := redeemed(phase)
+				r, c := accessApprover(t, o, i, platformAccess(submitter, state))
+
+				approve(t, r, o.Name)
+
+				got := getPlatformAccess(t, c, submitter)
+				if got.Spec.State != iamv1alpha1.PlatformAccessStateApproved || got.Spec.Reason == "" {
+					t.Errorf("PlatformAccess = %s (%q), want Approved with a reason", got.Spec.State, got.Spec.Reason)
+				}
+			})
+		}
+	}
+}
+
+func TestAnApprovedRedeemerIsLeftUnchanged(t *testing.T) {
+	o, i := redeemed(crmv1alpha1.OnboardingPhaseInProgress)
+	access := platformAccess(submitter, iamv1alpha1.PlatformAccessStateApproved)
+	access.Spec.Reason = "approved by the fraud system"
+	r, c := accessApprover(t, o, i, access)
+	before := getPlatformAccess(t, c, submitter).ResourceVersion
+
+	approve(t, r, o.Name)
+
+	got := getPlatformAccess(t, c, submitter)
+	if got.ResourceVersion != before || got.Spec.Reason != "approved by the fraud system" {
+		t.Errorf("an Approved PlatformAccess was changed: %+v", got.Spec)
+	}
+}
+
+// TestPlatformAccessCreatedAfterRedemption is CRM redeeming before the fraud
+// system creates the User's PlatformAccess, which it then creates Rejected.
+func TestPlatformAccessCreatedAfterRedemption(t *testing.T) {
+	o, i := redeemed(crmv1alpha1.OnboardingPhaseInProgress)
+	r, c := accessApprover(t, o, i)
+
+	approve(t, r, o.Name)
+
+	access := platformAccess(submitter, iamv1alpha1.PlatformAccessStateRejected)
+	if err := c.Create(context.Background(), access); err != nil {
+		t.Fatal(err)
+	}
+	// Its creation maps back to the onboarding.
+	requests := onboardingsOfPlatformAccess(c)(context.Background(), access)
+	if len(requests) != 1 || requests[0].Name != o.Name {
+		t.Fatalf("PlatformAccess maps to %v, want onboarding %s", requests, o.Name)
+	}
+	approve(t, r, o.Name)
+
+	if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStateApproved {
+		t.Errorf("PlatformAccess = %s, want Approved", got.Spec.State)
+	}
+
+	// The fraud system rejects the User again; CRM approves them again.
+	got := getPlatformAccess(t, c, submitter)
+	got.Spec.State = iamv1alpha1.PlatformAccessStateRejected
+	if err := c.Update(context.Background(), got); err != nil {
+		t.Fatal(err)
+	}
+	approve(t, r, o.Name)
+	if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStateApproved {
+		t.Errorf("PlatformAccess = %s after a second rejection, want Approved", got.Spec.State)
+	}
+}
+
+func TestPlatformAccessIsOnlyApprovedDuringTheOnboarding(t *testing.T) {
+	cases := map[string]func(*crmv1alpha1.OrganizationOnboarding, *crmv1alpha1.OnboardingInvitation){
+		"invited, not redeemed": func(o *crmv1alpha1.OrganizationOnboarding, i *crmv1alpha1.OnboardingInvitation) {
+			o.Status.Phase = crmv1alpha1.OnboardingPhaseInvited
+			i.Status.Phase = crmv1alpha1.InvitationPhaseSent
+			i.Status.RedeemedUserRef = nil
+		},
+		"complete": func(o *crmv1alpha1.OrganizationOnboarding, _ *crmv1alpha1.OnboardingInvitation) {
+			o.Status.Phase = crmv1alpha1.OnboardingPhaseComplete
+		},
+		"cancelled": func(o *crmv1alpha1.OrganizationOnboarding, _ *crmv1alpha1.OnboardingInvitation) {
+			o.Status.Phase = crmv1alpha1.OnboardingPhaseCancelled
+		},
+		"invitation revoked": func(_ *crmv1alpha1.OrganizationOnboarding, i *crmv1alpha1.OnboardingInvitation) {
+			i.Status.Phase = crmv1alpha1.InvitationPhaseRevoked
+		},
+		"no current invitation": func(o *crmv1alpha1.OrganizationOnboarding, _ *crmv1alpha1.OnboardingInvitation) {
+			o.Status.CurrentInvitationRef = nil
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			o, i := redeemed(crmv1alpha1.OnboardingPhaseInProgress)
+			change(o, i)
+			r, c := accessApprover(t, o, i, platformAccess(submitter, iamv1alpha1.PlatformAccessStateSuspended))
+
+			approve(t, r, o.Name)
+
+			if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStateSuspended {
+				t.Errorf("PlatformAccess = %s, want it left Suspended", got.Spec.State)
+			}
+		})
+	}
+}

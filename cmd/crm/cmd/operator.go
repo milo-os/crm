@@ -159,9 +159,21 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				return fmt.Errorf("creating redemption controller: %w", err)
 			}
 
+			if err = (&crmcontroller.PlatformAccessReconciler{
+				Client: mgr.GetClient(),
+			}).SetupWithManager(mgr); err != nil {
+				return fmt.Errorf("creating platform access controller: %w", err)
+			}
+
 			if err = (&crmcontroller.ProvisioningReconciler{
-				Client:    mgr.GetClient(),
-				APIReader: mgr.GetAPIReader(),
+				Client:                  mgr.GetClient(),
+				APIReader:               mgr.GetAPIReader(),
+				OwnerRole:               serverConfig.Onboarding.OwnerRole,
+				OwnerRoleNamespace:      serverConfig.Onboarding.OwnerRoleNamespace,
+				AccessNamespace:         serverConfig.Onboarding.AccessNamespace,
+				EmailNamespace:          serverConfig.Onboarding.EmailNamespace,
+				CompletionEmailTemplate: serverConfig.Onboarding.CompletionEmailTemplate,
+				StaffPortalURL:          serverConfig.Onboarding.StaffPortalURL,
 			}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating provisioning controller: %w", err)
 			}
