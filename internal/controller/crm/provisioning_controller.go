@@ -89,8 +89,8 @@ type ProvisioningReconciler struct {
 // +kubebuilder:rbac:groups=resourcemanager.miloapis.com,resources=organizations,verbs=get;list;watch;create;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingaccounts;billingarrangements,verbs=get;list;watch;create;patch
 
-// Reconcile returns an error only when a retry can fix it; see "Reconcile
-// errors" in CLAUDE.md.
+// Reconcile returns every failure as an error, so it is retried with
+// backoff; see "Reconcile errors" in CLAUDE.md.
 func (r *ProvisioningReconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	onboarding := &crmv1alpha1.OrganizationOnboarding{}
 	if err := r.Client.Get(ctx, req.NamespacedName, onboarding); err != nil {
@@ -126,7 +126,7 @@ func (r *ProvisioningReconciler) provision(ctx context.Context, onboarding *crmv
 		p.set(ConditionOrganizationReady, metav1.ConditionFalse, ReasonSubmissionMissing,
 			fmt.Sprintf("Submission %s or its terms are missing; CRM can't provision without them.", onboarding.Status.Submission.SubmissionRef.Name))
 		p.waitFor(ConditionOrganizationReady)
-		return ctrl.Result{}, reconcile.TerminalError(fmt.Errorf("submission %s or its terms are missing", onboarding.Status.Submission.SubmissionRef.Name))
+		return ctrl.Result{}, fmt.Errorf("submission %s or its terms are missing", onboarding.Status.Submission.SubmissionRef.Name)
 	case err != nil:
 		return ctrl.Result{}, fmt.Errorf("reading submission: %w", err)
 	}
@@ -166,7 +166,7 @@ func (r *ProvisioningReconciler) organization(ctx context.Context, p *provisioni
 
 	org, err := organizationApply(p.onboarding, p.submission)
 	if err != nil {
-		return false, ctrl.Result{}, reconcile.TerminalError(err)
+		return false, ctrl.Result{}, err
 	}
 	if err := r.Client.Apply(ctx, client.ApplyConfigurationFromUnstructured(org), client.FieldOwner(provisioningFieldManager), client.ForceOwnership); err != nil {
 		return false, ctrl.Result{}, p.failed(ConditionOrganizationReady, fmt.Sprintf("Organization %s", name), err)
@@ -240,7 +240,7 @@ func (r *ProvisioningReconciler) billingArrangement(ctx context.Context, p *prov
 	if p.submission.Status.Terms.InvoiceAuthorization == nil {
 		p.set(ConditionBillingArrangementReady, metav1.ConditionFalse, ReasonInvoiceNotAuthorized,
 			"No staff User authorized Invoice billing for this onboarding, so CRM grants no invoice terms.")
-		return false, false, ctrl.Result{}, reconcile.TerminalError(errors.New("invoice billing was not authorized"))
+		return false, false, ctrl.Result{}, errors.New("invoice billing was not authorized")
 	}
 
 	key := types.NamespacedName{Namespace: account.Namespace, Name: BillingArrangementName(p.onboarding)}
@@ -326,14 +326,11 @@ func (p *provisioning) set(condition string, status metav1.ConditionStatus, reas
 	})
 }
 
-// failed reports a refused write on condition. A write the API server finds
-// invalid won't succeed on retry, so it is terminal; anything else is
-// retried.
+// failed reports a refused write on condition and returns the error, so it
+// is retried with backoff: even a write the API server finds invalid may
+// succeed once what it checks against changes.
 func (p *provisioning) failed(condition, what string, err error) error {
 	p.set(condition, metav1.ConditionFalse, ReasonApplyFailed, fmt.Sprintf("Applying %s failed: %v", what, err))
-	if apierrors.IsInvalid(err) || apierrors.IsBadRequest(err) {
-		return reconcile.TerminalError(fmt.Errorf("applying %s: %w", what, err))
-	}
 	return fmt.Errorf("applying %s: %w", what, err)
 }
 

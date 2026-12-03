@@ -57,11 +57,10 @@ The template's example `Resource` kind is kept as a working reference: in its ow
 
 ## Reconcile errors
 
-Return an error from `Reconcile` only when a retry can fix it.
+Never return `reconcile.TerminalError`: every failure must keep retrying with exponential backoff, since what looks permanent (an invalid write, a missing record) can be fixed later without the controller being told.
 
-- **A failure no retry can fix**: set a condition naming the case and return `reconcile.TerminalError(err)`.
+- **A failure**: set a condition naming the case and return the error.
 - **A wait for something else**: set a condition, watch what you wait for, and return no error; if you cannot watch it, return `ctrl.Result{RequeueAfter: <interval>}`. Do not use `Result.Requeue`.
-- **Anything else** (timeouts, conflicts, server errors): return the error.
 
 ## Verification
 

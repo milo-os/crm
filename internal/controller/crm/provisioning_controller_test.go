@@ -312,8 +312,8 @@ func TestInvoiceWithoutAuthorizationIsNeverGranted(t *testing.T) {
 
 	_, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: o.Name}})
 
-	if !errors.Is(err, reconcile.TerminalError(nil)) {
-		t.Errorf("err = %v, want a terminal error", err)
+	if err == nil || errors.Is(err, reconcile.TerminalError(nil)) {
+		t.Errorf("err = %v, want an error retried with backoff", err)
 	}
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: accountKey(o).Namespace, Name: BillingArrangementName(o)}, &billingv1alpha1.BillingArrangement{}); !apierrors.IsNotFound(err) {
 		t.Errorf("arrangement created without authorization: %v", err)
@@ -325,11 +325,10 @@ func TestInvoiceWithoutAuthorizationIsNeverGranted(t *testing.T) {
 
 func TestARefusedWriteIsReported(t *testing.T) {
 	cases := map[string]struct {
-		err      error
-		terminal bool
+		err error
 	}{
 		"invalid": {err: apierrors.NewInvalid(schema.GroupKind{Group: "billing.miloapis.com", Kind: "BillingAccount"}, "x",
-			field.ErrorList{field.Required(field.NewPath("spec", "contactInfo", "address", "country"), "")}), terminal: true},
+			field.ErrorList{field.Required(field.NewPath("spec", "contactInfo", "address", "country"), "")})},
 		"unavailable": {err: apierrors.NewServiceUnavailable("try again")},
 	}
 	for name, tc := range cases {
@@ -346,8 +345,8 @@ func TestARefusedWriteIsReported(t *testing.T) {
 
 			_, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: o.Name}})
 
-			if err == nil || errors.Is(err, reconcile.TerminalError(nil)) != tc.terminal {
-				t.Errorf("err = %v, want terminal=%v", err, tc.terminal)
+			if err == nil || errors.Is(err, reconcile.TerminalError(nil)) {
+				t.Errorf("err = %v, want an error retried with backoff", err)
 			}
 			got := getOnboarding(t, c, o.Name)
 			assertCondition(t, got, ConditionOrganizationReady, metav1.ConditionTrue, ReasonReady)
