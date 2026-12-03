@@ -1,0 +1,16 @@
+# A card alone makes Billing report PaymentReady, but it isn't proof invoicing
+# was granted: CRM waits for its own arrangement.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: nucleus-invoice
+status:
+  (conditions[?type == 'BillingAccountReady']):
+    - status: "True"
+      reason: Ready
+  (conditions[?type == 'BillingArrangementReady']):
+    - status: "False"
+      reason: ArrangementNotActive
+  (conditions[?type == 'PaymentReady']):
+    - status: "False"
+      reason: ArrangementNotActive

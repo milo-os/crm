@@ -12,7 +12,8 @@ spec:
       Jared's invitations are redeemed once his User verifies their email.
     - Invoice details are only accepted when the onboarding bills by invoice.
     - Its references can't change; submitting needs the required details,
-      locks it for good, and CRM records it on the onboarding.
+      locks it for good, and CRM records it on the onboarding. Provisioning
+      what it describes is tested in the provisioning suite.
 
   steps:
     - name: setup
@@ -149,3 +150,14 @@ spec:
                   (contains($error, 'the submission was submitted')): true
         - assert:
             file: assertions/submission-submitted.yaml
+      cleanup:
+        # Submitting starts provisioning, so CRM creates the onboarding's
+        # organization, which the onboarding doesn't own. (Its billing account
+        # waits for the organization's namespace, which only Milo creates.)
+        - script:
+            content: >-
+              kubectl delete organization
+              "org-$(kubectl get organizationonboarding aviato-onboarding -o jsonpath='{.metadata.uid}')"
+              --ignore-not-found
+            check:
+              ($error == null): true

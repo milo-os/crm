@@ -481,13 +481,14 @@ func (r *OnboardingReconciler) SetupWithManager(mgr ctrl.Manager) error {
 				}
 				return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: submission.Spec.OnboardingRef.Name}}}
 			})).
-		Watches(&notificationv1alpha1.Email{}, handler.EnqueueRequestsFromMapFunc(onboardingOfEmail)).
+		Watches(&notificationv1alpha1.Email{}, handler.EnqueueRequestsFromMapFunc(onboardingOfAnnotation)).
 		Complete(r)
 }
 
-// onboardingOfEmail maps an Email CRM sent to its onboarding, from the
-// Email's annotation. Other Emails map to nothing.
-func onboardingOfEmail(_ context.Context, obj client.Object) []reconcile.Request {
+// onboardingOfAnnotation maps a resource CRM created for an onboarding, such
+// as an Email or a provisioned organization, to the onboarding named in its
+// annotation. Other resources map to nothing.
+func onboardingOfAnnotation(_ context.Context, obj client.Object) []reconcile.Request {
 	onboarding := obj.GetAnnotations()[onboardingAnnotation]
 	if onboarding == "" {
 		return nil

@@ -179,7 +179,7 @@ func TestLongNamesAreSentAndTracked(t *testing.T) {
 	}
 
 	// A change to the Email reconciles its onboarding.
-	requests := onboardingOfEmail(ctx, &email)
+	requests := onboardingOfAnnotation(ctx, &email)
 	if len(requests) != 1 || requests[0].Name != o.Name {
 		t.Fatalf("the Email maps to %v, want onboarding %s", requests, o.Name)
 	}
@@ -204,7 +204,7 @@ func TestLongNamesAreSentAndTracked(t *testing.T) {
 
 func TestOtherEmailsMapToNothing(t *testing.T) {
 	other := &notificationv1alpha1.Email{ObjectMeta: metav1.ObjectMeta{Name: "welcome", Namespace: emailNamespace}}
-	if requests := onboardingOfEmail(context.Background(), other); len(requests) != 0 {
+	if requests := onboardingOfAnnotation(context.Background(), other); len(requests) != 0 {
 		t.Errorf("an Email CRM didn't send maps to %v", requests)
 	}
 }

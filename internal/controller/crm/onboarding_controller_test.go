@@ -17,8 +17,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
 	notificationv1alpha1 "go.miloapis.com/milo/pkg/apis/notification/v1alpha1"
+	resourcemanagerv1alpha1 "go.miloapis.com/milo/pkg/apis/resourcemanager/v1alpha1"
 
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
 )
@@ -36,7 +38,8 @@ var now = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 func testScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{crmv1alpha1.AddToScheme, iamv1alpha1.AddToScheme, notificationv1alpha1.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{crmv1alpha1.AddToScheme, iamv1alpha1.AddToScheme, notificationv1alpha1.AddToScheme,
+		resourcemanagerv1alpha1.AddToScheme, billingv1alpha1.AddToScheme} {
 		if err := add(s); err != nil {
 			t.Fatal(err)
 		}
