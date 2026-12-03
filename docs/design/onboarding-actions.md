@@ -190,7 +190,7 @@ A binding exists only while its invitation is redeemed and current. Every way it
 | Invitation superseded | staff create a newer invitation for the onboarding (resend or replace) | CRM's invitation controller | when it revokes the older invitation |
 | Invitation revoked | staff set `spec.revoked: true` on it | CRM's invitation controller | when it marks the invitation Revoked |
 | Onboarding cancelled | staff set `spec.cancelled: true` on the onboarding | CRM's invitation controller | when it revokes the onboarding's invitations, before the onboarding becomes `Cancelled` |
-| Onboarding complete | CRM finishes provisioning (#16) | CRM's completion controller | after the customer's organization membership exists, so they always have access to one or the other |
+| Onboarding complete | CRM finishes provisioning (#16) | CRM's provisioning controller, as it completes the onboarding | after the customer's organization membership exists, so they always have access to one or the other |
 | Person deleted | staff delete the invitation's Person | the garbage collector, after CRM's Person finalizer deletes the Person's invitations | with each invitation's submission, before the Person is removed |
 | User deleted | the redeemed Milo User is deleted | CRM's redemption controller, which already watches Users | when it sees the deletion; the binding's subject UID no longer matches anyone, so it grants nothing until then |
 | Submission deleted | staff delete the Company (no one deletes submissions directly) | Milo's garbage collector | with the submission, through the owner the `PolicyBindingAdopter` sets |
@@ -279,7 +279,7 @@ sequenceDiagram
 
 - **Redeeming** means the verified User is recorded on the current invitation and gets the binding. It happens as soon as the match exists, whether the User signed up after the email or already existed.
 - **Two controllers, one writer of bindings.** The redemption controller watches Users and only marks the current invitation redeemed. The onboarding controller then links the Person, grants access, and moves the onboarding to `InProgress`. It also deletes bindings when invitations end, and handles one onboarding at a time, so a binding is never granted in parallel with the supersede or revoke that ends it.
-- **Platform access is #16's.** Approving the redeemed User's PlatformAccess happens at completion, not at redemption.
+- **Platform access follows redemption.** Once the invitation is redeemed, CRM keeps the redeemer's PlatformAccess Approved until the onboarding completes, so a Pending, Rejected, or Suspended User can use the portal to finish it (see the main design's platform access section).
 - **Only before the deadline.** An invitation past its `expiresAt` is never redeemed, even while it is still marked `Sent` because CRM hasn't expired it yet.
 - **The email must be verified.** The redemption check (`redeemerMatches`, enforced by the #11 webhook) requires `status.emailVerification: Verified`. Milo's email-verification enforcement is off by default, so being signed in alone is not enough.
 - **Emails are matched ignoring case.** Milo doesn't normalise `User.spec.email`, so a field selector can miss a User whose stored email has different case. CRM keeps its own index of Users by lower-cased email, as Milo's `UserInvitation` controller does, and compares both sides lower-cased.
@@ -336,7 +336,7 @@ The other protections are described where they apply: the links grant nothing, a
   - `get`, `list`, and `watch` on Users;
   - `create` on Email;
   - `create` and `delete` on submissions, and status `update` on its kinds and on People;
-  - at completion (#16), the PlatformAccess transition the main design describes.
+  - `update` on PlatformAccess, to approve the redeemer, and `create` and `update` on OrganizationMemberships, to make them the organization's administrator.
 
   Like every platform service, CRM connects to Milo with a `system:masters` client certificate, which is also what lets it create the customer's organization without becoming its owner (see the main design's [Platform access and first administrator](opportunity-led-onboarding.md#platform-access-and-first-administrator)). Its RBAC role lists what each controller uses, for review. CRM never impersonates the customer.
 
@@ -366,4 +366,4 @@ These changes land with the issues that implement the actions, not in #12:
 
 1. **The customer can reach a platform-scoped record (before this is Accepted).** The whole customer path rests on it. On a test cluster, confirm that Milo's authorizer honours a `resourceRef` binding on a platform-scoped CRM kind for a customer's token, and that the cloud portal can call the platform scope with the customer's session.
 2. **The namespace for CRM's roles and bindings.** Platform roles and bindings are namespaced in Milo; confirm the namespace CRM's IAM component deploys into.
-3. **The PlatformAccess transition** that approves the redeemed User at completion (#16), as the main design's open dependency describes.
+3. **The owner role** CRM grants the first administrator: confirm Milo's configured organization owner role in each environment matches CRM's `ownerRole` and `ownerRoleNamespace`.
