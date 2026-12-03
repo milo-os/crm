@@ -109,6 +109,7 @@ Status is written only by CRM:
 | `billingAccountRef` | Set once | CEL: can't change or be removed; webhook: exists in the organization's namespace |
 | `invoiceAuthorization.userRef` | CRM records the first send's inviter when the arrangement is Invoice | webhook: the User exists |
 | `submission` (which submission, who submitted it, and when) | CRM records it once, when it takes the customer's submission as final | CEL: can't change or be removed; webhook: the submission exists and is for this onboarding, and the submitter is a User who exists |
+| `completionTime` | CRM sets it once, when it moves the onboarding to Complete | CEL: can't change or be removed, and only set on a Complete onboarding |
 
 ### OnboardingInvitation
 
