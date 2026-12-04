@@ -78,6 +78,30 @@ type OnboardingConfig struct {
 	// submission's name is appended. Defaults to
 	// https://cloud.datum.net/onboarding.
 	OnboardingURL string `json:"onboardingURL"`
+
+	// OwnerRole is the Milo role that makes the customer who completes an
+	// onboarding the organization's first administrator. It must be the
+	// role Milo is configured with as the organization owner role. Defaults
+	// to owner.
+	OwnerRole string `json:"ownerRole"`
+
+	// OwnerRoleNamespace is the namespace of OwnerRole. Defaults to
+	// datum-cloud.
+	OwnerRoleNamespace string `json:"ownerRoleNamespace"`
+
+	// CompletionEmailTemplate is the EmailTemplate that tells the
+	// Opportunity owner an onboarding completed. Defaults to
+	// emailtemplates.notification.miloapis.com-organizationonboardingcompletedemailtemplate,
+	// the name datum-cloud/email-templates releases it under;
+	// config/components/email-templates installs a copy for development.
+	CompletionEmailTemplate string `json:"completionEmailTemplate"`
+
+	// StaffPortalURL is the base URL of the staff portal. The completion
+	// email links the Opportunity owner to the customer's organization there,
+	// at <StaffPortalURL>/customers/organizations/<organization>. Defaults to
+	// production, https://staff.datum.net; other environments patch it, such
+	// as staging's https://staff.staging.env.datum.net.
+	StaffPortalURL string `json:"staffPortalURL"`
 }
 
 // SetDefaults_OnboardingConfig sets the invitation TTL, namespaces, email
@@ -100,6 +124,18 @@ func SetDefaults_OnboardingConfig(obj *OnboardingConfig) {
 	}
 	if obj.OnboardingURL == "" {
 		obj.OnboardingURL = "https://cloud.datum.net/onboarding"
+	}
+	if obj.OwnerRole == "" {
+		obj.OwnerRole = "owner"
+	}
+	if obj.OwnerRoleNamespace == "" {
+		obj.OwnerRoleNamespace = "datum-cloud"
+	}
+	if obj.CompletionEmailTemplate == "" {
+		obj.CompletionEmailTemplate = "emailtemplates.notification.miloapis.com-organizationonboardingcompletedemailtemplate"
+	}
+	if obj.StaffPortalURL == "" {
+		obj.StaffPortalURL = "https://staff.datum.net"
 	}
 }
 

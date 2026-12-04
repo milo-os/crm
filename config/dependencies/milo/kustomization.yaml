@@ -11,7 +11,9 @@ kind: Kustomization
 # together.
 resources:
   - https://raw.githubusercontent.com/milo-os/milo/refs/tags/v0.39.0/config/crd/bases/resourcemanager/resourcemanager.miloapis.com_organizations.yaml
+  - https://raw.githubusercontent.com/milo-os/milo/refs/tags/v0.39.0/config/crd/bases/resourcemanager/resourcemanager.miloapis.com_organizationmemberships.yaml
   - https://raw.githubusercontent.com/milo-os/milo/refs/tags/v0.39.0/config/crd/bases/iam/iam.miloapis.com_users.yaml
   - https://raw.githubusercontent.com/milo-os/milo/refs/tags/v0.39.0/config/crd/bases/iam/iam.miloapis.com_policybindings.yaml
+  - https://raw.githubusercontent.com/milo-os/milo/refs/tags/v0.39.0/config/crd/bases/iam/iam.miloapis.com_platformaccesses.yaml
   - https://raw.githubusercontent.com/milo-os/milo/refs/tags/v0.39.0/config/crd/bases/notification/notification.miloapis.com_emails.yaml
   - milo-system-namespace.yaml

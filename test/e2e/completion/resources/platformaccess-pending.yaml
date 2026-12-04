@@ -1,0 +1,11 @@
+# The fraud system creates the customer's PlatformAccess after CRM redeemed
+# the invitation, still pending its review.
+apiVersion: iam.miloapis.com/v1alpha1
+kind: PlatformAccess
+metadata:
+  name: e2e-erlich
+spec:
+  userRef:
+    name: e2e-erlich
+  state: Pending
+  reason: Pending review by the fraud system

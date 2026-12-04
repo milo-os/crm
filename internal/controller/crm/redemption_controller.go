@@ -35,8 +35,8 @@ type RedemptionReconciler struct {
 
 // +kubebuilder:rbac:groups=iam.miloapis.com,resources=users,verbs=get;list;watch
 
-// Reconcile returns an error only when a retry can fix it; see "Reconcile
-// errors" in CLAUDE.md.
+// Reconcile returns every failure as an error, so it is retried with
+// backoff; see "Reconcile errors" in CLAUDE.md.
 func (r *RedemptionReconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	onboarding := &crmv1alpha1.OrganizationOnboarding{}
 	if err := r.Client.Get(ctx, req.NamespacedName, onboarding); err != nil {

@@ -40,8 +40,8 @@ type PersonReconciler struct {
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardinginvitations,verbs=list;delete
 
 // Reconcile adds the finalizers to a Person, or runs them when the Person is
-// deleted. It returns an error only when a retry can fix it; see "Reconcile
-// errors" in CLAUDE.md.
+// deleted. It returns every failure as an error, so it is retried with
+// backoff; see "Reconcile errors" in CLAUDE.md.
 func (r *PersonReconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	person := &crmv1alpha1.Person{}
 	if err := r.Client.Get(ctx, req.NamespacedName, person); err != nil {

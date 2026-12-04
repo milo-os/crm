@@ -364,16 +364,31 @@ spec:
       description: |
         Once an onboarding is submitted, completed, or cancelled, its details
         can't change, so CRM sets up exactly what was submitted. Labels and
-        other metadata still can.
+        other metadata still can. Its completion time is only set when it is
+        Complete, and then can't change.
       try:
         - create:
             file: resources/finished-onboarding.yaml
         - script:
             content: >-
               kubectl patch organizationonboarding finished-onboarding --subresource=status --type=merge
-              -p '{"status":{"phase":"Complete"}}'
+              -p '{"status":{"completionTime":"2026-01-01T00:00:00Z"}}'
+            check:
+              ($error != null): true
+              (contains($stderr, 'only set on a Complete onboarding')): true
+        - script:
+            content: >-
+              kubectl patch organizationonboarding finished-onboarding --subresource=status --type=merge
+              -p '{"status":{"phase":"Complete","completionTime":"2026-01-01T00:00:00Z"}}'
             check:
               ($error == null): true
+        - script:
+            content: >-
+              kubectl patch organizationonboarding finished-onboarding --subresource=status --type=merge
+              -p '{"status":{"completionTime":"2026-02-01T00:00:00Z"}}'
+            check:
+              ($error != null): true
+              (contains($stderr, 'be changed or removed once set')): true
         - patch:
             file: resources/patch-finished-onboarding-details.yaml
             expect:

@@ -17,4 +17,6 @@ status:
   (conditions[?type == 'PaymentReady']):
     - status: "False"
       reason: WaitingForBillingAccount
-  (length(conditions[?type == 'BillingArrangementReady'])): 0
+  # Defaults to an empty list: before CRM writes conditions the query is
+  # null, which length() rejects instead of letting chainsaw retry.
+  (length(conditions[?type == 'BillingArrangementReady'] || `[]`)): 0

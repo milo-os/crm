@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The email CRM sends the Opportunity owner once an onboarding completes: the
+# customer's organization is set up and they administer it.
+apiVersion: notification.miloapis.com/v1alpha1
+kind: EmailTemplate
+metadata:
+  name: emailtemplates.notification.miloapis.com-organizationonboardingcompletedemailtemplate
+spec:
+  subject: "{{.OrganizationDisplayName}} is all set up on Datum!"
+  textBody: |
+    Hi {{.RecipientName}},
+
+    Good news! {{.SubmitterName}} from {{.CompanyName}} just finished setting
+    up {{.OrganizationDisplayName}} on Datum. Their organization and billing
+    are ready to go, and {{.SubmitterName}} is the admin.
+
+    Here's what you might want to do next:
+    1. Reach out and welcome them aboard
+    2. Check in on how they're getting started
+
+    View {{.OrganizationDisplayName}} in the staff portal:
+
+    {{.OrganizationURL}}
+  htmlBody: |
+    <p>Hi {{.RecipientName}},</p>
+    <p>Good news! {{.SubmitterName}} from {{.CompanyName}} just finished
+    setting up {{.OrganizationDisplayName}} on Datum. Their organization and
+    billing are ready to go, and {{.SubmitterName}} is the admin.</p>
+    <p>Here's what you might want to do next:</p>
+    <ol>
+      <li>Reach out and welcome them aboard</li>
+      <li>Check in on how they're getting started</li>
+    </ol>
+    <p><a href="{{.OrganizationURL}}">View {{.OrganizationDisplayName}}</a></p>
+  variables:
+    - name: RecipientName
+      required: true
+      type: string
+    - name: CompanyName
+      required: true
+      type: string
+    - name: OrganizationDisplayName
+      required: true
+      type: string
+    - name: SubmitterName
+      required: true
+      type: string
+    - name: OrganizationURL
+      required: true
+      type: url

@@ -114,8 +114,8 @@ type OnboardingReconciler struct {
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=people;companies,verbs=get
 // +kubebuilder:rbac:groups=notification.miloapis.com,resources=emails,verbs=get;list;watch;create
 
-// Reconcile returns an error only when a retry can fix it, such as a write
-// conflict; see "Reconcile errors" in CLAUDE.md.
+// Reconcile returns every failure as an error, so it is retried with
+// backoff; see "Reconcile errors" in CLAUDE.md.
 func (r *OnboardingReconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	onboarding := &crmv1alpha1.OrganizationOnboarding{}
 	if err := r.Client.Get(ctx, req.NamespacedName, onboarding); err != nil {

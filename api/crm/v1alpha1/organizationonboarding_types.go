@@ -360,6 +360,8 @@ type PostalAddress struct {
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.submission) || (has(self.submission) && self.submission == oldSelf.submission)",message="submission can't be changed or removed once recorded"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.organizationRef) || (has(self.organizationRef) && self.organizationRef == oldSelf.organizationRef)",message="organizationRef can't be changed or removed once set"
 // +kubebuilder:validation:XValidation:rule="!has(oldSelf.billingAccountRef) || (has(self.billingAccountRef) && self.billingAccountRef == oldSelf.billingAccountRef)",message="billingAccountRef can't be changed or removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.completionTime) || (has(self.completionTime) && self.completionTime == oldSelf.completionTime)",message="completionTime can't be changed or removed once set"
+// +kubebuilder:validation:XValidation:rule="!has(self.completionTime) || (has(self.phase) && self.phase == 'Complete')",message="completionTime is only set on a Complete onboarding"
 type OrganizationOnboardingStatus struct {
 	// Phase is where the onboarding is in its lifecycle. An onboarding with
 	// no phase yet is a draft. CRM's invitation controller moves it to
@@ -418,10 +420,10 @@ type OrganizationOnboardingStatus struct {
 	// +optional
 	BillingAccountRef *BillingAccountReference `json:"billingAccountRef,omitempty"`
 
-	// CompletionTime is when the onboarding completed. It is kept as a
-	// historical record even if the organization or billing changes later.
-	//
-	// TODO(#16): set when the onboarding completes.
+	// CompletionTime is when the onboarding completed: when the organization,
+	// billing, and administrator access were all ready and CRM moved it to
+	// Complete. It is kept as a historical record even if the organization or
+	// billing changes later. Once set, it can't be changed or removed.
 	//
 	// +optional
 	CompletionTime *metav1.Time `json:"completionTime,omitempty"`
@@ -445,8 +447,31 @@ type OrganizationOnboardingStatus struct {
 	// A condition is False with reason ObjectExists when a resource with the
 	// expected name exists but wasn't created by this onboarding (CRM leaves
 	// it untouched and waits for staff to resolve it), and ApplyFailed when
-	// the write was refused (CRM retries). Completion (#16) adds its own
-	// conditions.
+	// the write was refused (CRM retries).
+	//
+	// Then CRM makes the submitter the organization's administrator and
+	// completes the onboarding:
+	//
+	//   - PlatformAccessReady: the submitter's Milo PlatformAccess is
+	//     Approved. It is reported from redemption on, so a rejection shows
+	//     even before the customer submits. CRM approves a Pending one from
+	//     redemption until the onboarding completes. It never overrides
+	//     Rejected or Suspended: the condition is False with reason
+	//     PlatformAccessDenied, and the onboarding waits until the platform
+	//     approves the User. A replaced invitation removes it.
+	//   - AdministratorReady: the submitter's OrganizationMembership,
+	//     member-<user> in the organization's namespace, has the owner
+	//     role. CRM grants it once the organization exists and doesn't wait
+	//     for Milo to apply it. Later administrator changes use
+	//     Milo's membership workflow; CRM never changes or deletes it.
+	//   - OwnerNotified: the Opportunity owner's completion email was
+	//     delivered. It is reported after completion, and a failed email
+	//     never reverses it.
+	//
+	// While these are pending the onboarding stays Completing, which the
+	// portal shows as "Finishing setup". CRM moves it to Complete once every
+	// condition before OwnerNotified is True, and from then on stops writing
+	// to the organization, billing, and membership.
 	//
 	// +optional
 	// +listType=map

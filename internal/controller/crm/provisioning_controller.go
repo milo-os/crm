@@ -21,6 +21,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
+	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
+	notificationv1alpha1 "go.miloapis.com/milo/pkg/apis/notification/v1alpha1"
 	resourcemanagerv1alpha1 "go.miloapis.com/milo/pkg/apis/resourcemanager/v1alpha1"
 
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
@@ -68,6 +70,12 @@ const objectExistsRecheck = 5 * time.Minute
 // each in a condition on the onboarding, and records the organization and
 // billing account in its status.
 //
+// Once the organization exists, it also makes the submitter the
+// organization's first administrator. When everything is ready, including
+// the submitter's platform access, which the PlatformAccessReconciler
+// approves, it ends the customer's access to their submission and moves the
+// onboarding to Complete. Then it emails the Opportunity owner, once.
+//
 // It runs while the onboarding is Completing, and stops once it completes:
 // from then on the customer owns their organization and billing settings.
 // Every resource has a name derived from the onboarding's UID, so a retry or
@@ -76,10 +84,34 @@ const objectExistsRecheck = 5 * time.Minute
 // owns or deletes what it provisions.
 type ProvisioningReconciler struct {
 	Client client.Client
-	// APIReader reads provisioned resources from the API server: a name may
-	// be taken by a resource the cache doesn't hold, since it only holds what
-	// CRM provisioned.
+	// APIReader reads from the API server what the cache doesn't hold: a
+	// provisioned resource's name taken by one CRM didn't provision (the
+	// cache only holds CRM's), and the submitter's OrganizationMembership,
+	// which CRM doesn't cache. Everything else is read from the cache.
 	APIReader client.Reader
+	// OwnerRole and OwnerRoleNamespace are Milo's organization owner role,
+	// which makes the submitter the organization's administrator.
+	OwnerRole          string
+	OwnerRoleNamespace string
+	// AccessNamespace is where customers' PolicyBindings live; completion
+	// deletes the submitter's.
+	AccessNamespace string
+	// EmailNamespace and CompletionEmailTemplate are where the Opportunity
+	// owner's completion Email is created, and its template.
+	EmailNamespace          string
+	CompletionEmailTemplate string
+	// StaffPortalURL is the staff portal's base URL; the completion email
+	// links to the organization there.
+	StaffPortalURL string
+	// now is the clock; nil means time.Now.
+	now func() time.Time
+}
+
+func (r *ProvisioningReconciler) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
 }
 
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=organizationonboardings,verbs=get;list;watch
@@ -88,22 +120,37 @@ type ProvisioningReconciler struct {
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=companies,verbs=get;list;watch;update
 // +kubebuilder:rbac:groups=resourcemanager.miloapis.com,resources=organizations,verbs=get;list;watch;create;patch
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingaccounts;billingarrangements,verbs=get;list;watch;create;patch
+// +kubebuilder:rbac:groups=resourcemanager.miloapis.com,resources=organizationmemberships,verbs=get;create;update
+// +kubebuilder:rbac:groups=iam.miloapis.com,resources=platformaccesses,verbs=get;list;watch
+// +kubebuilder:rbac:groups=iam.miloapis.com,resources=policybindings,verbs=delete
+// +kubebuilder:rbac:groups=iam.miloapis.com,resources=users,verbs=get;list;watch
+// +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardinginvitations;opportunities,verbs=get;list;watch
+// +kubebuilder:rbac:groups=notification.miloapis.com,resources=emails,verbs=get;list;watch;create
 
-// Reconcile returns an error only when a retry can fix it; see "Reconcile
-// errors" in CLAUDE.md.
+// Reconcile returns every failure as an error, so it is retried with
+// backoff; see "Reconcile errors" in CLAUDE.md.
 func (r *ProvisioningReconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	onboarding := &crmv1alpha1.OrganizationOnboarding{}
 	if err := r.Client.Get(ctx, req.NamespacedName, onboarding); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	if !onboarding.DeletionTimestamp.IsZero() ||
-		onboarding.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting ||
-		onboarding.Status.Submission == nil {
+	if !onboarding.DeletionTimestamp.IsZero() || onboarding.Status.Submission == nil {
 		return ctrl.Result{}, nil
 	}
 
 	before := onboarding.Status.DeepCopy()
-	result, err := r.provision(ctx, onboarding)
+	var result ctrl.Result
+	var err error
+	switch onboarding.Status.Phase {
+	case crmv1alpha1.OnboardingPhaseCompleting:
+		result, err = r.provision(ctx, onboarding)
+	case crmv1alpha1.OnboardingPhaseComplete:
+		if !apimeta.IsStatusConditionTrue(onboarding.Status.Conditions, ConditionOwnerNotified) {
+			err = r.notifyOwner(ctx, onboarding)
+		}
+	default:
+		return ctrl.Result{}, nil
+	}
 	if !equality.Semantic.DeepEqual(before, &onboarding.Status) {
 		if updateErr := r.Client.Status().Update(ctx, onboarding); updateErr != nil {
 			return ctrl.Result{}, errors.Join(err, fmt.Errorf("updating onboarding status: %w", updateErr))
@@ -126,15 +173,26 @@ func (r *ProvisioningReconciler) provision(ctx context.Context, onboarding *crmv
 		p.set(ConditionOrganizationReady, metav1.ConditionFalse, ReasonSubmissionMissing,
 			fmt.Sprintf("Submission %s or its terms are missing; CRM can't provision without them.", onboarding.Status.Submission.SubmissionRef.Name))
 		p.waitFor(ConditionOrganizationReady)
-		return ctrl.Result{}, reconcile.TerminalError(fmt.Errorf("submission %s or its terms are missing", onboarding.Status.Submission.SubmissionRef.Name))
+		return ctrl.Result{}, fmt.Errorf("submission %s or its terms are missing", onboarding.Status.Submission.SubmissionRef.Name)
 	case err != nil:
 		return ctrl.Result{}, fmt.Errorf("reading submission: %w", err)
 	}
 	p.submission = submission
 
+	// The submitter's platform access doesn't depend on anything CRM
+	// provisions; it is reported on every pass.
+	if err := r.platformAccess(ctx, p); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	if done, result, err := r.organization(ctx, p); !done {
 		p.waitFor(ConditionOrganizationReady)
 		return result, err
+	}
+	// The administrator only needs the organization, and doesn't hold up
+	// billing: a Card customer needs it to add their payment method.
+	if err := r.administrator(ctx, p); err != nil {
+		return ctrl.Result{}, err
 	}
 	account, done, result, err := r.billingAccount(ctx, p)
 	if !done {
@@ -152,6 +210,10 @@ func (r *ProvisioningReconciler) provision(ctx context.Context, onboarding *crmv
 		apimeta.RemoveStatusCondition(&onboarding.Status.Conditions, ConditionBillingArrangementReady)
 	}
 	p.payment(account, arrangementActive)
+
+	if p.readyToComplete() {
+		return ctrl.Result{}, r.complete(ctx, p, r.clock())
+	}
 	return ctrl.Result{}, nil
 }
 
@@ -166,7 +228,7 @@ func (r *ProvisioningReconciler) organization(ctx context.Context, p *provisioni
 
 	org, err := organizationApply(p.onboarding, p.submission)
 	if err != nil {
-		return false, ctrl.Result{}, reconcile.TerminalError(err)
+		return false, ctrl.Result{}, err
 	}
 	if err := r.Client.Apply(ctx, client.ApplyConfigurationFromUnstructured(org), client.FieldOwner(provisioningFieldManager), client.ForceOwnership); err != nil {
 		return false, ctrl.Result{}, p.failed(ConditionOrganizationReady, fmt.Sprintf("Organization %s", name), err)
@@ -240,7 +302,7 @@ func (r *ProvisioningReconciler) billingArrangement(ctx context.Context, p *prov
 	if p.submission.Status.Terms.InvoiceAuthorization == nil {
 		p.set(ConditionBillingArrangementReady, metav1.ConditionFalse, ReasonInvoiceNotAuthorized,
 			"No staff User authorized Invoice billing for this onboarding, so CRM grants no invoice terms.")
-		return false, false, ctrl.Result{}, reconcile.TerminalError(errors.New("invoice billing was not authorized"))
+		return false, false, ctrl.Result{}, errors.New("invoice billing was not authorized")
 	}
 
 	key := types.NamespacedName{Namespace: account.Namespace, Name: BillingArrangementName(p.onboarding)}
@@ -283,7 +345,9 @@ func (r *ProvisioningReconciler) checkName(ctx context.Context, p *provisioning,
 }
 
 // SetupWithManager registers the controller. It reconciles an onboarding
-// when it changes, or when Milo or Billing change something it provisioned.
+// when it changes, when Milo or Billing change something it provisioned, when
+// the submitter's PlatformAccess changes, or when the completion Email's
+// delivery does. The PlatformAccess index is the PlatformAccessReconciler's.
 func (r *ProvisioningReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("provisioning").
@@ -291,6 +355,8 @@ func (r *ProvisioningReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&resourcemanagerv1alpha1.Organization{}, handler.EnqueueRequestsFromMapFunc(onboardingOfAnnotation)).
 		Watches(&billingv1alpha1.BillingAccount{}, handler.EnqueueRequestsFromMapFunc(onboardingOfAnnotation)).
 		Watches(&billingv1alpha1.BillingArrangement{}, handler.EnqueueRequestsFromMapFunc(onboardingOfAnnotation)).
+		Watches(&iamv1alpha1.PlatformAccess{}, handler.EnqueueRequestsFromMapFunc(onboardingsOfPlatformAccess(mgr.GetClient()))).
+		Watches(&notificationv1alpha1.Email{}, handler.EnqueueRequestsFromMapFunc(onboardingOfAnnotation)).
 		Complete(r)
 }
 
@@ -326,14 +392,11 @@ func (p *provisioning) set(condition string, status metav1.ConditionStatus, reas
 	})
 }
 
-// failed reports a refused write on condition. A write the API server finds
-// invalid won't succeed on retry, so it is terminal; anything else is
-// retried.
+// failed reports a refused write on condition and returns the error, so it
+// is retried with backoff: even a write the API server finds invalid may
+// succeed once what it checks against changes.
 func (p *provisioning) failed(condition, what string, err error) error {
 	p.set(condition, metav1.ConditionFalse, ReasonApplyFailed, fmt.Sprintf("Applying %s failed: %v", what, err))
-	if apierrors.IsInvalid(err) || apierrors.IsBadRequest(err) {
-		return reconcile.TerminalError(fmt.Errorf("applying %s: %w", what, err))
-	}
 	return fmt.Errorf("applying %s: %w", what, err)
 }
 
@@ -341,6 +404,7 @@ func (p *provisioning) failed(condition, what string, err error) error {
 func (p *provisioning) waitFor(stopped string) {
 	steps := []struct{ condition, reason, message string }{
 		{ConditionOrganizationReady, "", ""},
+		{ConditionAdministratorReady, ReasonWaitingForOrganization, "Waiting for the organization."},
 		{ConditionBillingAccountReady, ReasonWaitingForOrganization, "Waiting for the organization."},
 		{ConditionBillingArrangementReady, ReasonWaitingForAccount, "Waiting for the billing account."},
 		{ConditionPaymentReady, ReasonWaitingForAccount, "Waiting for the billing account."},

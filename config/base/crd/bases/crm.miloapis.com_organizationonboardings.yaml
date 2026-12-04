@@ -418,9 +418,11 @@ spec:
                 - name
                 type: object
               completionTime:
-                description: |
-                  CompletionTime is when the onboarding completed. It is kept as a
-                  historical record even if the organization or billing changes later.
+                description: |-
+                  CompletionTime is when the onboarding completed: when the organization,
+                  billing, and administrator access were all ready and CRM moved it to
+                  Complete. It is kept as a historical record even if the organization or
+                  billing changes later. Once set, it can't be changed or removed.
                 format: date-time
                 type: string
               conditions:
@@ -444,8 +446,31 @@ spec:
                   A condition is False with reason ObjectExists when a resource with the
                   expected name exists but wasn't created by this onboarding (CRM leaves
                   it untouched and waits for staff to resolve it), and ApplyFailed when
-                  the write was refused (CRM retries). Completion (#16) adds its own
-                  conditions.
+                  the write was refused (CRM retries).
+
+                  Then CRM makes the submitter the organization's administrator and
+                  completes the onboarding:
+
+                    - PlatformAccessReady: the submitter's Milo PlatformAccess is
+                      Approved. It is reported from redemption on, so a rejection shows
+                      even before the customer submits. CRM approves a Pending one from
+                      redemption until the onboarding completes. It never overrides
+                      Rejected or Suspended: the condition is False with reason
+                      PlatformAccessDenied, and the onboarding waits until the platform
+                      approves the User. A replaced invitation removes it.
+                    - AdministratorReady: the submitter's OrganizationMembership,
+                      member-<user> in the organization's namespace, has the owner
+                      role. CRM grants it once the organization exists and doesn't wait
+                      for Milo to apply it. Later administrator changes use
+                      Milo's membership workflow; CRM never changes or deletes it.
+                    - OwnerNotified: the Opportunity owner's completion email was
+                      delivered. It is reported after completion, and a failed email
+                      never reverses it.
+
+                  While these are pending the onboarding stays Completing, which the
+                  portal shows as "Finishing setup". CRM moves it to Complete once every
+                  condition before OwnerNotified is True, and from then on stops writing
+                  to the organization, billing, and membership.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -664,6 +689,12 @@ spec:
             - message: billingAccountRef can't be changed or removed once set
               rule: '!has(oldSelf.billingAccountRef) || (has(self.billingAccountRef)
                 && self.billingAccountRef == oldSelf.billingAccountRef)'
+            - message: completionTime can't be changed or removed once set
+              rule: '!has(oldSelf.completionTime) || (has(self.completionTime) &&
+                self.completionTime == oldSelf.completionTime)'
+            - message: completionTime is only set on a Complete onboarding
+              rule: '!has(self.completionTime) || (has(self.phase) && self.phase ==
+                ''Complete'')'
         required:
         - spec
         type: object
