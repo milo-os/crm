@@ -117,21 +117,29 @@ func (r *ProvisioningReconciler) platformAccess(ctx context.Context, p *provisio
 	if err != nil {
 		return err
 	}
+	setPlatformAccessReady(p.onboarding, user, accesses)
+	return nil
+}
+
+// setPlatformAccessReady reports the User's PlatformAccess on the
+// onboarding's PlatformAccessReady. The PlatformAccessReconciler reports it
+// while the onboarding is InProgress, and provisioning from Completing on,
+// so it is the same condition whichever writes it.
+func setPlatformAccessReady(onboarding *crmv1alpha1.OrganizationOnboarding, user string, accesses []iamv1alpha1.PlatformAccess) {
 	switch {
 	case len(accesses) == 0:
-		p.set(ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonWaitingForPlatformAccess,
+		setCondition(onboarding, ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonWaitingForPlatformAccess,
 			fmt.Sprintf("Waiting for the platform to create the PlatformAccess of User %s.", user))
 	case accesses[0].Spec.State == iamv1alpha1.PlatformAccessStatePending:
-		p.set(ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonWaitingForPlatformAccess,
+		setCondition(onboarding, ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonWaitingForPlatformAccess,
 			fmt.Sprintf("The PlatformAccess of User %s is Pending; CRM is approving it.", user))
 	case accesses[0].Spec.State != iamv1alpha1.PlatformAccessStateApproved:
-		p.set(ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonPlatformAccessDenied,
+		setCondition(onboarding, ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonPlatformAccessDenied,
 			fmt.Sprintf("The PlatformAccess of User %s is %s; CRM leaves that decision to the platform, and the onboarding waits until it is Approved.", user, accesses[0].Spec.State))
 	default:
-		p.set(ConditionPlatformAccessReady, metav1.ConditionTrue, ReasonApproved,
+		setCondition(onboarding, ConditionPlatformAccessReady, metav1.ConditionTrue, ReasonApproved,
 			fmt.Sprintf("User %s can use the platform.", user))
 	}
-	return nil
 }
 
 // readyToComplete reports whether everything the onboarding sets up is

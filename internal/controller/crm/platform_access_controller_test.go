@@ -6,6 +6,8 @@ import (
 	"context"
 	"testing"
 
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -199,5 +201,84 @@ func TestPlatformAccessIsOnlyApprovedDuringTheOnboarding(t *testing.T) {
 				t.Errorf("PlatformAccess = %s, want it left Pending", got.Spec.State)
 			}
 		})
+	}
+}
+
+// TestPlatformAccessIsReportedBeforeSubmitting is the onboarding InProgress:
+// nothing else reports the customer's access yet, so a rejection shows as
+// soon as it happens.
+func TestPlatformAccessIsReportedBeforeSubmitting(t *testing.T) {
+	cases := map[string]struct {
+		access *iamv1alpha1.PlatformAccess
+		status metav1.ConditionStatus
+		reason string
+	}{
+		"not created yet": {status: metav1.ConditionFalse, reason: ReasonWaitingForPlatformAccess},
+		"pending":         {access: platformAccess(submitter, iamv1alpha1.PlatformAccessStatePending), status: metav1.ConditionTrue, reason: ReasonApproved},
+		"approved":        {access: platformAccess(submitter, iamv1alpha1.PlatformAccessStateApproved), status: metav1.ConditionTrue, reason: ReasonApproved},
+		"rejected":        {access: platformAccess(submitter, iamv1alpha1.PlatformAccessStateRejected), status: metav1.ConditionFalse, reason: ReasonPlatformAccessDenied},
+		"suspended":       {access: platformAccess(submitter, iamv1alpha1.PlatformAccessStateSuspended), status: metav1.ConditionFalse, reason: ReasonPlatformAccessDenied},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			o, i := redeemed(crmv1alpha1.OnboardingPhaseInProgress)
+			objs := []client.Object{o, i}
+			if tc.access != nil {
+				objs = append(objs, tc.access)
+			}
+			r, c := accessApprover(t, objs...)
+
+			approve(t, r, o.Name)
+
+			assertCondition(t, getOnboarding(t, c, o.Name), ConditionPlatformAccessReady, tc.status, tc.reason)
+		})
+	}
+}
+
+// TestARejectionShowsAsSoonAsItHappens is the fraud system rejecting the
+// customer after CRM approved them, before they submit.
+func TestARejectionShowsAsSoonAsItHappens(t *testing.T) {
+	o, i := redeemed(crmv1alpha1.OnboardingPhaseInProgress)
+	r, c := accessApprover(t, o, i, platformAccess(submitter, iamv1alpha1.PlatformAccessStatePending))
+	approve(t, r, o.Name)
+	assertCondition(t, getOnboarding(t, c, o.Name), ConditionPlatformAccessReady, metav1.ConditionTrue, ReasonApproved)
+
+	access := getPlatformAccess(t, c, submitter)
+	access.Spec.State = iamv1alpha1.PlatformAccessStateRejected
+	if err := c.Update(context.Background(), access); err != nil {
+		t.Fatal(err)
+	}
+	approve(t, r, o.Name)
+
+	assertCondition(t, getOnboarding(t, c, o.Name), ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonPlatformAccessDenied)
+}
+
+// TestProvisioningReportsAccessOnceSubmitted is the onboarding Completing:
+// the platform access controller leaves the condition to provisioning.
+func TestProvisioningReportsAccessOnceSubmitted(t *testing.T) {
+	o, i := redeemed(crmv1alpha1.OnboardingPhaseCompleting)
+	r, c := accessApprover(t, o, i, platformAccess(submitter, iamv1alpha1.PlatformAccessStateRejected))
+
+	approve(t, r, o.Name)
+
+	if got := apimeta.FindStatusCondition(getOnboarding(t, c, o.Name).Status.Conditions, ConditionPlatformAccessReady); got != nil {
+		t.Errorf("PlatformAccessReady = %+v, want it left to provisioning", got)
+	}
+}
+
+// TestAReplacedInvitationClearsThePreviousAccess is staff replacing the
+// invitation: the onboarding goes back to Invited, and the previous
+// redeemer's access no longer applies.
+func TestAReplacedInvitationClearsThePreviousAccess(t *testing.T) {
+	o, i := redeemed(crmv1alpha1.OnboardingPhaseInvited)
+	i.Status.Phase = crmv1alpha1.InvitationPhaseSent
+	i.Status.RedeemedUserRef = nil
+	setCondition(o, ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonPlatformAccessDenied, "from the previous redeemer")
+	r, c := accessApprover(t, o, i)
+
+	approve(t, r, o.Name)
+
+	if got := apimeta.FindStatusCondition(getOnboarding(t, c, o.Name).Status.Conditions, ConditionPlatformAccessReady); got != nil {
+		t.Errorf("PlatformAccessReady = %+v, want it removed", got)
 	}
 }

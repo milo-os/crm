@@ -1,0 +1,10 @@
+# Before the customer submits, the onboarding reports their access.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: e2e-completion
+status:
+  phase: InProgress
+  (conditions[?type == 'PlatformAccessReady']):
+    - status: "True"
+      reason: Approved

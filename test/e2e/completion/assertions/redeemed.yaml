@@ -13,3 +13,7 @@ metadata:
   name: e2e-completion
 status:
   phase: InProgress
+  # The fraud system hasn't created Erlich's PlatformAccess yet.
+  (conditions[?type == 'PlatformAccessReady']):
+    - status: "False"
+      reason: WaitingForPlatformAccess

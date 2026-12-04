@@ -20,7 +20,8 @@ spec:
     - name: redeem
       description: |
         Staff invite Erlich; he verifies his email and CRM redeems the
-        invitation. His PlatformAccess doesn't exist yet, so CRM waits.
+        invitation. His PlatformAccess doesn't exist yet, so CRM waits and
+        says so on the onboarding.
       try:
         - create:
             file: resources/setup.yaml
@@ -40,12 +41,14 @@ spec:
     - name: approve-platform-access
       description: |
         The fraud system creates Erlich's PlatformAccess Pending. CRM
-        approves it.
+        approves it and reports it on the onboarding, before he submits.
       try:
         - create:
             file: resources/platformaccess-pending.yaml
         - assert:
             file: assertions/platformaccess-approved.yaml
+        - assert:
+            file: assertions/access-approved-before-submit.yaml
 
     - name: submit
       description: |

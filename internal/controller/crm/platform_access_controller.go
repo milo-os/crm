@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 
+	"k8s.io/apimachinery/pkg/api/equality"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,7 +37,9 @@ const (
 // Milo's fraud system creates each User's PlatformAccess, maybe after CRM
 // redeems the invitation. So CRM waits for it to exist and watches it, and
 // approves it whenever it is Pending, while the onboarding is InProgress or
-// Completing. Once the onboarding is complete, or the invitation ends, CRM
+// Completing. While InProgress it also reports the access on the
+// onboarding's PlatformAccessReady, which provisioning reports from
+// Completing on. Once the onboarding is complete, or the invitation ends, CRM
 // stops: later changes to the User's access belong to the platform's own
 // lifecycle.
 type PlatformAccessReconciler struct {
@@ -43,6 +47,7 @@ type PlatformAccessReconciler struct {
 }
 
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=organizationonboardings,verbs=get;list;watch
+// +kubebuilder:rbac:groups=crm.miloapis.com,resources=organizationonboardings/status,verbs=get;update
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardinginvitations,verbs=get;list;watch
 // +kubebuilder:rbac:groups=iam.miloapis.com,resources=platformaccesses,verbs=get;list;watch;update
 
@@ -53,9 +58,19 @@ func (r *PlatformAccessReconciler) Reconcile(ctx context.Context, req reconcile.
 	if err := r.Client.Get(ctx, req.NamespacedName, onboarding); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	before := onboarding.Status.DeepCopy()
 	user, err := r.redeemer(ctx, onboarding)
-	if err != nil || user == "" {
+	if err != nil {
 		return ctrl.Result{}, err
+	}
+	if user == "" {
+		// A replaced invitation sends the onboarding back to Invited; the
+		// previous redeemer's access no longer says anything about it.
+		switch onboarding.Status.Phase {
+		case "", crmv1alpha1.OnboardingPhaseDraft, crmv1alpha1.OnboardingPhaseInvited:
+			apimeta.RemoveStatusCondition(&onboarding.Status.Conditions, ConditionPlatformAccessReady)
+		}
+		return ctrl.Result{}, r.updateStatus(ctx, onboarding, before)
 	}
 
 	accesses, err := platformAccessesOf(ctx, r.Client, user)
@@ -65,7 +80,6 @@ func (r *PlatformAccessReconciler) Reconcile(ctx context.Context, req reconcile.
 	if len(accesses) == 0 {
 		// The fraud system hasn't created it yet; its watch brings CRM back.
 		log.FromContext(ctx).Info("waiting for the redeemer's PlatformAccess", "user", user)
-		return ctrl.Result{}, nil
 	}
 	for i := range accesses {
 		access := &accesses[i]
@@ -87,12 +101,32 @@ func (r *PlatformAccessReconciler) Reconcile(ctx context.Context, req reconcile.
 		}
 		log.FromContext(ctx).Info("approved platform access", "user", user, "platformAccess", access.Name)
 	}
-	return ctrl.Result{}, nil
+
+	// Before the customer submits, nothing else reports their access, so a
+	// rejection shows on the onboarding as soon as it happens. From
+	// Completing on, provisioning reports it.
+	if onboarding.Status.Phase == crmv1alpha1.OnboardingPhaseInProgress {
+		setPlatformAccessReady(onboarding, user, accesses)
+	}
+	return ctrl.Result{}, r.updateStatus(ctx, onboarding, before)
 }
 
-// redeemer is the User whose access CRM keeps approved: the one who redeemed
-// the onboarding's current invitation, while the onboarding is InProgress or
-// Completing. It is empty otherwise.
+// updateStatus writes the onboarding's status if it changed from before.
+func (r *PlatformAccessReconciler) updateStatus(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding, before *crmv1alpha1.OrganizationOnboardingStatus) error {
+	if equality.Semantic.DeepEqual(before, &onboarding.Status) {
+		return nil
+	}
+	if err := r.Client.Status().Update(ctx, onboarding); err != nil {
+		return fmt.Errorf("updating onboarding status: %w", err)
+	}
+	return nil
+}
+
+// redeemer is the User whose platform access CRM looks after: the one who
+// redeemed the onboarding's current invitation, while the onboarding is
+// InProgress or Completing and not cancelled or being deleted. CRM approves
+// their access while it is Pending and reports it on the onboarding. It is
+// empty otherwise, including when the invitation is gone or not redeemed.
 func (r *PlatformAccessReconciler) redeemer(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding) (string, error) {
 	ref := onboarding.Status.CurrentInvitationRef
 	if !onboarding.DeletionTimestamp.IsZero() || ref == nil || onboarding.Spec.Cancelled {
