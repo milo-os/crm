@@ -1,0 +1,16 @@
+# The fraud system rejected the customer: the onboarding stays Completing,
+# pending review, though everything else is ready.
+apiVersion: crm.miloapis.com/v1alpha1
+kind: OrganizationOnboarding
+metadata:
+  name: e2e-completion
+status:
+  phase: Completing
+  (completionTime == null): true
+  (conditions[?type == 'AdministratorReady']):
+    - status: "True"
+  (conditions[?type == 'PaymentReady']):
+    - status: "True"
+  (conditions[?type == 'PlatformAccessReady']):
+    - status: "False"
+      reason: PlatformAccessDenied

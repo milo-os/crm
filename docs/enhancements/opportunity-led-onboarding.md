@@ -52,7 +52,7 @@ The first version uses the billing service’s standard invoice terms. Custom pa
 
 The customer opens the invitation link, signs in or creates an account, and reviews the prepared details. They complete the required organization and billing details for their agreed billing arrangement and accept any required agreements themselves. They can save progress and return later.
 
-The person who completes onboarding becomes the organization’s first administrator. The organization is ready to use immediately, with no separate manual review. The staff invitation is enough to grant platform access, even if the person's existing account was previously rejected or suspended.
+The person who completes onboarding becomes the organization’s first administrator. The organization is ready to use immediately, with no separate manual review. The staff invitation is enough to grant platform access to a person whose account is still pending review. It never overrides a fraud rejection or suspension: the onboarding waits until the platform approves the person.
 
 ## Handle changes and follow-up
 

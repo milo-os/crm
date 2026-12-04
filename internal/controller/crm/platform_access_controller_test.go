@@ -60,18 +60,39 @@ func getPlatformAccess(t *testing.T, c client.Client, user string) *iamv1alpha1.
 	return access
 }
 
-func TestTheRedeemerIsApproved(t *testing.T) {
+func TestAPendingRedeemerIsApproved(t *testing.T) {
 	for _, phase := range []crmv1alpha1.OnboardingPhase{crmv1alpha1.OnboardingPhaseInProgress, crmv1alpha1.OnboardingPhaseCompleting} {
-		for _, state := range []iamv1alpha1.PlatformAccessState{iamv1alpha1.PlatformAccessStatePending, iamv1alpha1.PlatformAccessStateRejected, iamv1alpha1.PlatformAccessStateSuspended} {
+		t.Run(string(phase), func(t *testing.T) {
+			o, i := redeemed(phase)
+			r, c := accessApprover(t, o, i, platformAccess(submitter, iamv1alpha1.PlatformAccessStatePending))
+
+			approve(t, r, o.Name)
+
+			got := getPlatformAccess(t, c, submitter)
+			if got.Spec.State != iamv1alpha1.PlatformAccessStateApproved || got.Spec.Reason == "" {
+				t.Errorf("PlatformAccess = %s (%q), want Approved with a reason", got.Spec.State, got.Spec.Reason)
+			}
+		})
+	}
+}
+
+// TestADenialIsNeverOverridden is the fraud system or an admin having
+// rejected or suspended the redeemer: CRM leaves that decision in place.
+func TestADenialIsNeverOverridden(t *testing.T) {
+	for _, phase := range []crmv1alpha1.OnboardingPhase{crmv1alpha1.OnboardingPhaseInProgress, crmv1alpha1.OnboardingPhaseCompleting} {
+		for _, state := range []iamv1alpha1.PlatformAccessState{iamv1alpha1.PlatformAccessStateRejected, iamv1alpha1.PlatformAccessStateSuspended} {
 			t.Run(string(phase)+"/"+string(state), func(t *testing.T) {
 				o, i := redeemed(phase)
-				r, c := accessApprover(t, o, i, platformAccess(submitter, state))
+				access := platformAccess(submitter, state)
+				access.Spec.Reason = "denied by the fraud system"
+				r, c := accessApprover(t, o, i, access)
+				before := getPlatformAccess(t, c, submitter).ResourceVersion
 
 				approve(t, r, o.Name)
 
 				got := getPlatformAccess(t, c, submitter)
-				if got.Spec.State != iamv1alpha1.PlatformAccessStateApproved || got.Spec.Reason == "" {
-					t.Errorf("PlatformAccess = %s (%q), want Approved with a reason", got.Spec.State, got.Spec.Reason)
+				if got.ResourceVersion != before || got.Spec.State != state || got.Spec.Reason != "denied by the fraud system" {
+					t.Errorf("PlatformAccess = %s (%q), want it left %s", got.Spec.State, got.Spec.Reason, state)
 				}
 			})
 		}
@@ -93,15 +114,17 @@ func TestAnApprovedRedeemerIsLeftUnchanged(t *testing.T) {
 	}
 }
 
-// TestPlatformAccessCreatedAfterRedemption is CRM redeeming before the fraud
-// system creates the User's PlatformAccess, which it then creates Rejected.
-func TestPlatformAccessCreatedAfterRedemption(t *testing.T) {
+// TestARejectionAfterRedemptionStaysRejected is CRM redeeming before the
+// fraud system creates the User's PlatformAccess, which it then creates
+// Rejected. However often CRM reconciles, the rejection stays.
+func TestARejectionAfterRedemptionStaysRejected(t *testing.T) {
 	o, i := redeemed(crmv1alpha1.OnboardingPhaseInProgress)
 	r, c := accessApprover(t, o, i)
 
 	approve(t, r, o.Name)
 
 	access := platformAccess(submitter, iamv1alpha1.PlatformAccessStateRejected)
+	access.Spec.Reason = "rejected by the fraud system"
 	if err := c.Create(context.Background(), access); err != nil {
 		t.Fatal(err)
 	}
@@ -110,21 +133,37 @@ func TestPlatformAccessCreatedAfterRedemption(t *testing.T) {
 	if len(requests) != 1 || requests[0].Name != o.Name {
 		t.Fatalf("PlatformAccess maps to %v, want onboarding %s", requests, o.Name)
 	}
-	approve(t, r, o.Name)
-
-	if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStateApproved {
-		t.Errorf("PlatformAccess = %s, want Approved", got.Spec.State)
+	for range 3 {
+		approve(t, r, o.Name)
 	}
 
-	// The fraud system rejects the User again; CRM approves them again.
+	if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStateRejected || got.Spec.Reason != "rejected by the fraud system" {
+		t.Errorf("PlatformAccess = %s (%q), want it left Rejected", got.Spec.State, got.Spec.Reason)
+	}
+}
+
+// TestARejectionAfterApprovalStaysRejected is the fraud system rejecting
+// the User after CRM approved them while they were Pending.
+func TestARejectionAfterApprovalStaysRejected(t *testing.T) {
+	o, i := redeemed(crmv1alpha1.OnboardingPhaseCompleting)
+	r, c := accessApprover(t, o, i, platformAccess(submitter, iamv1alpha1.PlatformAccessStatePending))
+	approve(t, r, o.Name)
+	if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStateApproved {
+		t.Fatalf("PlatformAccess = %s, want Approved", got.Spec.State)
+	}
+
 	got := getPlatformAccess(t, c, submitter)
 	got.Spec.State = iamv1alpha1.PlatformAccessStateRejected
+	got.Spec.Reason = "rejected by the fraud system"
 	if err := c.Update(context.Background(), got); err != nil {
 		t.Fatal(err)
 	}
-	approve(t, r, o.Name)
-	if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStateApproved {
-		t.Errorf("PlatformAccess = %s after a second rejection, want Approved", got.Spec.State)
+	for range 3 {
+		approve(t, r, o.Name)
+	}
+
+	if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStateRejected {
+		t.Errorf("PlatformAccess = %s after a rejection, want it left Rejected", got.Spec.State)
 	}
 }
 
@@ -152,12 +191,12 @@ func TestPlatformAccessIsOnlyApprovedDuringTheOnboarding(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			o, i := redeemed(crmv1alpha1.OnboardingPhaseInProgress)
 			change(o, i)
-			r, c := accessApprover(t, o, i, platformAccess(submitter, iamv1alpha1.PlatformAccessStateSuspended))
+			r, c := accessApprover(t, o, i, platformAccess(submitter, iamv1alpha1.PlatformAccessStatePending))
 
 			approve(t, r, o.Name)
 
-			if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStateSuspended {
-				t.Errorf("PlatformAccess = %s, want it left Suspended", got.Spec.State)
+			if got := getPlatformAccess(t, c, submitter); got.Spec.State != iamv1alpha1.PlatformAccessStatePending {
+				t.Errorf("PlatformAccess = %s, want it left Pending", got.Spec.State)
 			}
 		})
 	}

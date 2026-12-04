@@ -453,8 +453,10 @@ type OrganizationOnboardingStatus struct {
 	// completes the onboarding:
 	//
 	//   - PlatformAccessReady: the submitter's Milo PlatformAccess is
-	//     Approved. CRM approves it, overriding Pending, Rejected, or
-	//     Suspended, from redemption until the onboarding completes.
+	//     Approved. CRM approves a Pending one from redemption until the
+	//     onboarding completes. It never overrides Rejected or Suspended:
+	//     the condition is False with reason PlatformAccessDenied, and the
+	//     onboarding waits until the platform approves the User.
 	//   - AdministratorReady: the submitter's OrganizationMembership,
 	//     member-<user> in the organization's namespace, has the owner
 	//     role. CRM grants it once the organization exists and doesn't wait

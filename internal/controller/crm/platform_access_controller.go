@@ -27,16 +27,17 @@ const (
 
 // PlatformAccessReconciler approves the platform access of the User who
 // redeemed an onboarding's current invitation, so they can use the platform
-// to complete it. Staff sending the invitation is the approval: a Pending,
-// Rejected, or Suspended User is approved, and an Approved one is left
-// unchanged.
+// to complete it. Staff sending the invitation approves a Pending User; it
+// never overrides a decision. A Rejected or Suspended User is left as the
+// fraud system or an admin set them, and the onboarding waits until someone
+// on the platform side approves them. An Approved User is left unchanged.
 //
 // Milo's fraud system creates each User's PlatformAccess, maybe after CRM
-// redeems the invitation, and maybe as Rejected. So CRM waits for it to
-// exist and watches it, and approves it again whenever it isn't Approved,
-// while the onboarding is InProgress or Completing. Once the onboarding is
-// complete, or the invitation ends, CRM stops: later changes to the User's
-// access belong to the platform's own lifecycle.
+// redeems the invitation. So CRM waits for it to exist and watches it, and
+// approves it whenever it is Pending, while the onboarding is InProgress or
+// Completing. Once the onboarding is complete, or the invitation ends, CRM
+// stops: later changes to the User's access belong to the platform's own
+// lifecycle.
 type PlatformAccessReconciler struct {
 	Client client.Client
 }
@@ -68,16 +69,23 @@ func (r *PlatformAccessReconciler) Reconcile(ctx context.Context, req reconcile.
 	}
 	for i := range accesses {
 		access := &accesses[i]
-		if access.Spec.State == iamv1alpha1.PlatformAccessStateApproved {
+		switch access.Spec.State {
+		case iamv1alpha1.PlatformAccessStatePending:
+		case iamv1alpha1.PlatformAccessStateApproved:
+			continue
+		default:
+			// A rejection or suspension is the platform's decision; CRM
+			// never overrides it. The onboarding waits until it is approved.
+			log.FromContext(ctx).Info("leaving the redeemer's platform access as the platform set it",
+				"user", user, "platformAccess", access.Name, "state", access.Spec.State)
 			continue
 		}
-		previous := access.Spec.State
 		access.Spec.State = iamv1alpha1.PlatformAccessStateApproved
 		access.Spec.Reason = fmt.Sprintf("Approved by CRM: invited by staff to complete onboarding %s.", onboarding.Name)
 		if err := r.Client.Update(ctx, access); err != nil {
 			return ctrl.Result{}, fmt.Errorf("approving PlatformAccess %s: %w", access.Name, err)
 		}
-		log.FromContext(ctx).Info("approved platform access", "user", user, "platformAccess", access.Name, "previousState", previous)
+		log.FromContext(ctx).Info("approved platform access", "user", user, "platformAccess", access.Name)
 	}
 	return ctrl.Result{}, nil
 }

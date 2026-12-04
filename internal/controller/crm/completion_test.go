@@ -163,15 +163,17 @@ func TestCompletionWaitsForPlatformAccess(t *testing.T) {
 		t.Fatalf("phase = %s without platform access, want Completing", got.Status.Phase)
 	}
 
-	// It creates it Rejected; the PlatformAccessReconciler hasn't approved
+	// It creates it Pending; the PlatformAccessReconciler hasn't approved
 	// it yet.
-	access := platformAccess(submitter, iamv1alpha1.PlatformAccessStateRejected)
+	access := platformAccess(submitter, iamv1alpha1.PlatformAccessStatePending)
 	if err := c.Create(context.Background(), access); err != nil {
 		t.Fatal(err)
 	}
 	provision(t, r, o.Name)
-	if got := getOnboarding(t, c, o.Name); got.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting {
-		t.Fatalf("phase = %s with Rejected platform access, want Completing", got.Status.Phase)
+	got = getOnboarding(t, c, o.Name)
+	assertCondition(t, got, ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonWaitingForPlatformAccess)
+	if got.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting {
+		t.Fatalf("phase = %s with Pending platform access, want Completing", got.Status.Phase)
 	}
 
 	access.Spec.State = iamv1alpha1.PlatformAccessStateApproved
@@ -183,6 +185,44 @@ func TestCompletionWaitsForPlatformAccess(t *testing.T) {
 	assertCondition(t, got, ConditionPlatformAccessReady, metav1.ConditionTrue, ReasonApproved)
 	if got.Status.Phase != crmv1alpha1.OnboardingPhaseComplete {
 		t.Errorf("phase = %s, want Complete", got.Status.Phase)
+	}
+}
+
+// TestADeniedSubmitterKeepsTheOnboardingWaiting is the fraud system
+// rejecting or suspending the submitter while the onboarding is Completing:
+// it stays Completing, pending review, until the platform approves them.
+func TestADeniedSubmitterKeepsTheOnboardingWaiting(t *testing.T) {
+	for _, state := range []iamv1alpha1.PlatformAccessState{iamv1alpha1.PlatformAccessStateRejected, iamv1alpha1.PlatformAccessStateSuspended} {
+		t.Run(string(state), func(t *testing.T) {
+			o, objs := completing(state)
+			r, c := provisioner(t, interceptor.Funcs{}, objs...)
+			provision(t, r, o.Name)
+			billingIsReady(t, c, o)
+
+			for range 3 {
+				provision(t, r, o.Name)
+				got := getOnboarding(t, c, o.Name)
+				assertCondition(t, got, ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonPlatformAccessDenied)
+				if got.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting || got.Status.CompletionTime != nil {
+					t.Fatalf("phase = %s with %s platform access, want Completing", got.Status.Phase, state)
+				}
+			}
+
+			// Someone on the platform side approves them; the onboarding
+			// completes on its own.
+			access := &iamv1alpha1.PlatformAccess{}
+			if err := c.Get(context.Background(), types.NamespacedName{Name: submitter}, access); err != nil {
+				t.Fatal(err)
+			}
+			access.Spec.State = iamv1alpha1.PlatformAccessStateApproved
+			if err := c.Update(context.Background(), access); err != nil {
+				t.Fatal(err)
+			}
+			provision(t, r, o.Name)
+			if got := getOnboarding(t, c, o.Name); got.Status.Phase != crmv1alpha1.OnboardingPhaseComplete {
+				t.Errorf("phase = %s once approved, want Complete", got.Status.Phase)
+			}
+		})
 	}
 }
 

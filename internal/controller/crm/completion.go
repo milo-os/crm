@@ -34,6 +34,7 @@ const (
 	ConditionOwnerNotified = "OwnerNotified"
 
 	ReasonWaitingForPlatformAccess = "WaitingForPlatformAccess"
+	ReasonPlatformAccessDenied     = "PlatformAccessDenied"
 	ReasonApproved                 = "Approved"
 	ReasonSending                  = "Sending"
 	ReasonOwnerNotFound            = "OwnerNotFound"
@@ -120,9 +121,12 @@ func (r *ProvisioningReconciler) platformAccess(ctx context.Context, p *provisio
 	case len(accesses) == 0:
 		p.set(ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonWaitingForPlatformAccess,
 			fmt.Sprintf("Waiting for the platform to create the PlatformAccess of User %s.", user))
-	case accesses[0].Spec.State != iamv1alpha1.PlatformAccessStateApproved:
+	case accesses[0].Spec.State == iamv1alpha1.PlatformAccessStatePending:
 		p.set(ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonWaitingForPlatformAccess,
-			fmt.Sprintf("The PlatformAccess of User %s is %s; CRM is approving it.", user, accesses[0].Spec.State))
+			fmt.Sprintf("The PlatformAccess of User %s is Pending; CRM is approving it.", user))
+	case accesses[0].Spec.State != iamv1alpha1.PlatformAccessStateApproved:
+		p.set(ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonPlatformAccessDenied,
+			fmt.Sprintf("The PlatformAccess of User %s is %s; CRM leaves that decision to the platform, and the onboarding waits until it is Approved.", user, accesses[0].Spec.State))
 	default:
 		p.set(ConditionPlatformAccessReady, metav1.ConditionTrue, ReasonApproved,
 			fmt.Sprintf("User %s can use the platform.", user))
