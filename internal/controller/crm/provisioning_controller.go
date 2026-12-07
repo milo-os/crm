@@ -118,7 +118,7 @@ func (r *ProvisioningReconciler) clock() time.Time {
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=organizationonboardings/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=onboardingsubmissions,verbs=get;list;watch
 // +kubebuilder:rbac:groups=crm.miloapis.com,resources=companies,verbs=get;list;watch;update
-// +kubebuilder:rbac:groups=resourcemanager.miloapis.com,resources=organizations,verbs=get;list;watch;create;patch
+// +kubebuilder:rbac:groups=resourcemanager.miloapis.com,resources=organizations,verbs=get;list;watch;create;patch;provision
 // +kubebuilder:rbac:groups=billing.miloapis.com,resources=billingaccounts;billingarrangements,verbs=get;list;watch;create;patch
 // +kubebuilder:rbac:groups=resourcemanager.miloapis.com,resources=organizationmemberships,verbs=get;create;update
 // +kubebuilder:rbac:groups=iam.miloapis.com,resources=platformaccesses,verbs=get;list;watch

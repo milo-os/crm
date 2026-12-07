@@ -145,4 +145,5 @@ rules:
   - get
   - list
   - patch
+  - provision
   - watch
