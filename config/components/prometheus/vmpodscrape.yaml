@@ -1,0 +1,16 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  labels:
+    app.kubernetes.io/name: crm
+    app.kubernetes.io/managed-by: kustomize
+  name: crm-manager
+spec:
+  selector:
+    matchLabels:
+      control-plane: crm
+      app.kubernetes.io/name: crm
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      scheme: http

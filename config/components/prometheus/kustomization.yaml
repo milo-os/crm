@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Scrapes the manager's metrics and alerts on them, for VictoriaMetrics. Add it
+# to the manager on the deploy side. The scrape reads the container's metrics
+# port over plain HTTP, so set `metricsServer.secureServing: false` in the
+# server config. Not part of the dev overlay: test-infra doesn't run
+# VictoriaMetrics.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - vmpodscrape.yaml
+  - vmrule.yaml
