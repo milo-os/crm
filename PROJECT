@@ -8,18 +8,4 @@ layout:
 multigroup: true
 projectName: crm
 repo: go.miloapis.com/crm
-resources:
-- api:
-    crdVersion: v1
-    namespaced: true
-  controller: true
-  domain: miloapis.com
-  group: example
-  kind: Resource
-  path: go.miloapis.com/crm/api/example/v1alpha1
-  version: v1alpha1
-  webhooks:
-    defaulting: true
-    validation: true
-    webhookVersion: v1
 version: "3"

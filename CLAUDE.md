@@ -18,7 +18,6 @@ Native Milo service for the CRM: Companies, People, Opportunities, and opportuni
 ```
 cmd/crm/                # binary entrypoint and cobra commands
 api/crm/v1alpha1/       # CRM CRD type definitions
-api/example/v1alpha1/   # template example resource (reference only)
 internal/webhook/       # admission webhooks, per API group
 internal/validation/    # admission validation rules, per API group
 test/e2e/               # chainsaw e2e tests, one folder per suite
@@ -50,10 +49,6 @@ CRM's webhooks live in `internal/webhook/crm/v1alpha1` and are registered togeth
 ## Activity policies
 
 Each user-facing resource gets an `ActivityPolicy` in `config/components/activity-policies/<kind>-policy.yaml` (listed in that component's kustomization) and a `test/activity-policies/<kind>.test.yaml`. Follow the `test-policy` skill: test every rule, assert exact summaries and links, and cover no-match cases (system actors, reads, status, failed and dry-run requests). Never copy actual output into an expectation. `task test:activity-policies` runs with `--fail-on-untested --fail-on-untested-rules`. Keep `ACTIVITYTOOL_VERSION` in the Taskfile and `activitytool-version` in `.github/workflows/activity-policies.yaml` in sync.
-
-## Example resource
-
-The template's example `Resource` kind is kept as a working reference: in its own `example.miloapis.com` API group: `api/example/v1alpha1/resource_types.go`, its reconciler in `internal/controller/example/`, its defaulting and validating webhooks in `internal/webhook/example/v1alpha1/` with their rules in `internal/validation/example/`, and a sample in `config/samples/`. Follow it when adding CRM resources, controllers, and webhooks. It is not part of the CRM product.
 
 ## Reconcile errors
 

@@ -12,13 +12,6 @@ rules:
   verbs:
   - get
 - apiGroups:
-  - ""
-  resources:
-  - events
-  verbs:
-  - create
-  - patch
-- apiGroups:
   - billing.miloapis.com
   resources:
   - billingaccounts
@@ -100,32 +93,6 @@ rules:
   resources:
   - people/finalizers
   verbs:
-  - update
-- apiGroups:
-  - example.miloapis.com
-  resources:
-  - resources
-  verbs:
-  - create
-  - delete
-  - get
-  - list
-  - patch
-  - update
-  - watch
-- apiGroups:
-  - example.miloapis.com
-  resources:
-  - resources/finalizers
-  verbs:
-  - update
-- apiGroups:
-  - example.miloapis.com
-  resources:
-  - resources/status
-  verbs:
-  - get
-  - patch
   - update
 - apiGroups:
   - iam.miloapis.com

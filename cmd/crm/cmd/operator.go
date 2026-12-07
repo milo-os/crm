@@ -29,12 +29,9 @@ import (
 	resourcemanagerv1alpha1 "go.miloapis.com/milo/pkg/apis/resourcemanager/v1alpha1"
 
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
-	examplev1alpha1 "go.miloapis.com/crm/api/example/v1alpha1"
 	"go.miloapis.com/crm/internal/config"
 	crmcontroller "go.miloapis.com/crm/internal/controller/crm"
-	examplecontroller "go.miloapis.com/crm/internal/controller/example"
 	crmwebhookv1alpha1 "go.miloapis.com/crm/internal/webhook/crm/v1alpha1"
-	examplewebhookv1alpha1 "go.miloapis.com/crm/internal/webhook/example/v1alpha1"
 )
 
 var (
@@ -52,7 +49,6 @@ func init() {
 	utilruntime.Must(iamv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(notificationv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(billingv1alpha1.AddToScheme(scheme))
-	utilruntime.Must(examplev1alpha1.AddToScheme(scheme))
 }
 
 // Leader election takes a lease in the namespace set by --leader-elect-namespace
@@ -141,10 +137,6 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				return fmt.Errorf("starting manager: %w", err)
 			}
 
-			if err = (&examplecontroller.ResourceReconciler{}).SetupWithManager(mgr); err != nil {
-				return fmt.Errorf("creating example Resource controller: %w", err)
-			}
-
 			onboardings := &crmcontroller.OnboardingReconciler{
 				Client:                  mgr.GetClient(),
 				APIReader:               mgr.GetAPIReader(),
@@ -186,10 +178,6 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				APIReader: mgr.GetAPIReader(),
 			}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating Person controller: %w", err)
-			}
-
-			if err = examplewebhookv1alpha1.SetupResourceWebhookWithManager(mgr); err != nil {
-				return fmt.Errorf("creating example Resource webhook: %w", err)
 			}
 
 			if err = crmwebhookv1alpha1.SetupWebhooksWithManager(mgr); err != nil {

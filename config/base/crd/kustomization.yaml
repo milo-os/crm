@@ -7,4 +7,3 @@ resources:
 - bases/crm.miloapis.com_opportunities.yaml
 - bases/crm.miloapis.com_organizationonboardings.yaml
 - bases/crm.miloapis.com_people.yaml
-- bases/example.miloapis.com_resources.yaml

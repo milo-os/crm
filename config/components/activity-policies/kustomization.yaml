@@ -21,4 +21,3 @@ resources:
   - opportunity-policy.yaml
   - organizationonboarding-policy.yaml
   - person-policy.yaml
-  - resource-policy.yaml
