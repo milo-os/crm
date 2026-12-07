@@ -143,14 +143,14 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 			}
 
 			onboardings := &crmcontroller.OnboardingReconciler{
-				Client:          mgr.GetClient(),
-				APIReader:       mgr.GetAPIReader(),
-				InvitationTTL:   serverConfig.Onboarding.InvitationTTL.Duration,
-				AccessNamespace: serverConfig.Onboarding.AccessNamespace,
-				CustomerRole:    serverConfig.Onboarding.CustomerRole,
-				EmailNamespace:  serverConfig.Onboarding.EmailNamespace,
-				EmailTemplate:   serverConfig.Onboarding.EmailTemplate,
-				OnboardingURL:   serverConfig.Onboarding.OnboardingURL,
+				Client:                  mgr.GetClient(),
+				APIReader:               mgr.GetAPIReader(),
+				InvitationTTL:           serverConfig.Onboarding.InvitationTTL.Duration,
+				AccessNamespace:         serverConfig.Onboarding.AccessNamespace,
+				CustomerRole:            serverConfig.Onboarding.CustomerRole,
+				EmailNamespace:          serverConfig.Onboarding.EmailNamespace,
+				InvitationEmailTemplate: serverConfig.Onboarding.InvitationEmailTemplate,
+				OnboardingURL:           serverConfig.Onboarding.OnboardingURL,
 			}
 			if err = onboardings.SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating onboarding controller: %w", err)

@@ -74,7 +74,7 @@ func reconcilerWith(t *testing.T, funcs interceptor.Funcs, objs ...client.Object
 		}).
 		Build()
 	return &OnboardingReconciler{Client: c, APIReader: c, InvitationTTL: ttl, AccessNamespace: accessNamespace, CustomerRole: customerRole,
-		EmailNamespace: emailNamespace, EmailTemplate: "crm.miloapis.com-onboarding-invitation", OnboardingURL: "https://cloud.example/onboarding/",
+		EmailNamespace: emailNamespace, InvitationEmailTemplate: "emailtemplates.notification.miloapis.com-organizationonboardinginvitationemailtemplate", OnboardingURL: "https://cloud.example/onboarding/",
 		now: func() time.Time { return now }}, c
 }
 
