@@ -57,7 +57,7 @@ tasks:
           webhook \
           paths="./..." \
           output:crd:artifacts:config=config/base/crd/bases \
-          output:rbac:artifacts:config=config/components/controller_rbac \
+          output:rbac:artifacts:config=config/base/rbac \
           output:webhook:artifacts:config=config/base/webhook
         ./hack/sync-crd-kustomization.sh
         echo "Manifests generated!"

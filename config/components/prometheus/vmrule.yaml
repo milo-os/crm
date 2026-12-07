@@ -1,0 +1,60 @@
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  labels:
+    app.kubernetes.io/name: crm
+    app.kubernetes.io/managed-by: kustomize
+  name: crm-alerts
+spec:
+  groups:
+    - name: crm-manager
+      interval: 30s
+      rules:
+        - alert: CRMManagerDown
+          expr: |
+            max by (cluster, namespace) (
+              kube_deployment_status_replicas_available{deployment="crm-manager"}
+            ) == 0
+          for: 5m
+          labels:
+            severity: warning
+            service: control-plane
+            team: platform
+          annotations:
+            summary: "No CRM manager is running in {{ $labels.cluster }}"
+            description: "No crm-manager replica in {{ $labels.namespace }} on {{ $labels.cluster }} has been available for 5 minutes. Onboardings aren't progressing, and staff can't create or edit CRM records, because the admission webhooks fail closed."
+            runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmmanagerdown
+
+        - alert: CRMReconcileErrorsHigh
+          expr: |
+            (
+              sum by (cluster, namespace, controller) (rate(controller_runtime_reconcile_errors_total{namespace=~"crm-.*"}[5m]))
+              /
+              sum by (cluster, namespace, controller) (rate(controller_runtime_reconcile_total{namespace=~"crm-.*"}[5m]))
+            ) > 0.1
+          for: 15m
+          labels:
+            severity: warning
+            service: control-plane
+            team: platform
+          annotations:
+            summary: "CRM's {{ $labels.controller }} controller is failing on {{ $labels.cluster }}"
+            description: "{{ $value | humanizePercentage }} of the {{ $labels.controller }} controller's reconciles in {{ $labels.namespace }} on {{ $labels.cluster }} have failed for 15 minutes. The failing records' conditions say why."
+            runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmreconcileerrorshigh
+
+        - alert: CRMWebhookErrors
+          expr: |
+            (
+              sum by (cluster, namespace, webhook) (rate(controller_runtime_webhook_requests_total{namespace=~"crm-.*", code=~"5.."}[5m]))
+              /
+              sum by (cluster, namespace, webhook) (rate(controller_runtime_webhook_requests_total{namespace=~"crm-.*"}[5m]))
+            ) > 0.05
+          for: 10m
+          labels:
+            severity: warning
+            service: control-plane
+            team: platform
+          annotations:
+            summary: "CRM's {{ $labels.webhook }} webhook is erroring on {{ $labels.cluster }}"
+            description: "{{ $value | humanizePercentage }} of requests to {{ $labels.webhook }} in {{ $labels.namespace }} on {{ $labels.cluster }} have returned server errors for 10 minutes. The webhooks fail closed, so staff writes to those records are refused."
+            runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmwebhookerrors
