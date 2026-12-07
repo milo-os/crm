@@ -40,7 +40,7 @@ task dev:setup                          # create the cluster and deploy CRM (onc
 task dev:deploy                         # reapply manifests after config changes
 task dev:redeploy                       # rebuild and restart after code changes
 task test:e2e                           # run every suite
-task test:e2e -- exampleresource        # run only test/e2e/exampleresource
+task test:e2e -- company                # run only test/e2e/company
 task test-infra:cluster-down            # delete the cluster
 ```
 
@@ -63,5 +63,3 @@ The Activity Policy Tests workflow runs the same check when policies or tests ch
 3. Run `task generate && task manifests`.
 
 The CRD is written to `config/base/crd/bases`, listed in the CRD kustomization, and registered with the manager's scheme automatically.
-
-The template's example `Resource` kind lives in its own `example.miloapis.com` group under `api/example/v1alpha1`, with its controller, webhooks, and sample. It is kept as a reference for new resources. It is not part of the CRM product.
