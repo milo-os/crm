@@ -25,7 +25,7 @@ func personReconciler(t *testing.T, objs ...client.Object) (*PersonReconciler, c
 			return []string{obj.(*crmv1alpha1.OnboardingInvitation).Spec.PersonRef.Name}
 		}).
 		Build()
-	r := &PersonReconciler{Client: c, APIReader: c}
+	r := &PersonReconciler{Client: c, APIReader: c, AccessNamespace: accessNamespace}
 	if err := r.registerFinalizers(); err != nil {
 		t.Fatal(err)
 	}
@@ -62,9 +62,11 @@ func TestDeletingAPersonDeletesTheirInvitations(t *testing.T) {
 	janes := invitation("acme-onboarding-jane", "acme-onboarding", crmv1alpha1.InvitationPhaseRedeemed, time.Hour)
 	bobs := invitation("acme-onboarding-bob", "acme-onboarding", crmv1alpha1.InvitationPhaseSent, time.Minute)
 	bobs.Spec.PersonRef = crmv1alpha1.PersonReference{Name: "bob"}
-	r, c := personReconciler(t, jane, janes, bobs)
+	r, c := personReconciler(t, jane, janes, bobs, binding(janes))
 
 	reconcilePerson(t, r, "jane")
+
+	assertBindingGone(t, c, janes)
 
 	if err := c.Get(context.Background(), types.NamespacedName{Name: janes.Name}, &crmv1alpha1.OnboardingInvitation{}); !apierrors.IsNotFound(err) {
 		t.Errorf("expected Jane's invitation to be deleted, got %v", err)

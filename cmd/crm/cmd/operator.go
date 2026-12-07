@@ -160,8 +160,9 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 			}
 
 			if err = (&crmcontroller.PersonReconciler{
-				Client:    mgr.GetClient(),
-				APIReader: mgr.GetAPIReader(),
+				Client:          mgr.GetClient(),
+				APIReader:       mgr.GetAPIReader(),
+				AccessNamespace: serverConfig.Onboarding.AccessNamespace,
 			}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating Person controller: %w", err)
 			}
