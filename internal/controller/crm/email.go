@@ -52,7 +52,7 @@ func (r *OnboardingReconciler) ensureEmail(ctx context.Context, onboarding *crmv
 			},
 		},
 		Spec: notificationv1alpha1.EmailSpec{
-			TemplateRef: notificationv1alpha1.TemplateReference{Name: r.EmailTemplate},
+			TemplateRef: notificationv1alpha1.TemplateReference{Name: r.InvitationEmailTemplate},
 			Recipient:   notificationv1alpha1.EmailRecipient{EmailAddress: invitation.Spec.RecipientEmail},
 			Variables:   variables,
 		},

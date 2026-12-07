@@ -69,10 +69,12 @@ type OnboardingConfig struct {
 	// in. Defaults to milo-system.
 	EmailNamespace string `json:"emailNamespace"`
 
-	// EmailTemplate is the EmailTemplate invitations are sent with.
-	// Defaults to crm.miloapis.com-onboarding-invitation, which
-	// config/components/email-templates installs.
-	EmailTemplate string `json:"emailTemplate"`
+	// InvitationEmailTemplate is the EmailTemplate invitations are sent with.
+	// Defaults to
+	// emailtemplates.notification.miloapis.com-organizationonboardinginvitationemailtemplate,
+	// the name datum-cloud/email-templates releases it under;
+	// config/components/email-templates installs a copy for development.
+	InvitationEmailTemplate string `json:"invitationEmailTemplate"`
 
 	// OnboardingURL is the cloud portal page the invitation links to; the
 	// submission's name is appended. Defaults to
@@ -119,8 +121,8 @@ func SetDefaults_OnboardingConfig(obj *OnboardingConfig) {
 	if obj.EmailNamespace == "" {
 		obj.EmailNamespace = "milo-system"
 	}
-	if obj.EmailTemplate == "" {
-		obj.EmailTemplate = "crm.miloapis.com-onboarding-invitation"
+	if obj.InvitationEmailTemplate == "" {
+		obj.InvitationEmailTemplate = "emailtemplates.notification.miloapis.com-organizationonboardinginvitationemailtemplate"
 	}
 	if obj.OnboardingURL == "" {
 		obj.OnboardingURL = "https://cloud.datum.net/onboarding"

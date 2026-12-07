@@ -93,8 +93,8 @@ type OnboardingReconciler struct {
 	CustomerRole string
 	// EmailNamespace is where invitation Emails are created.
 	EmailNamespace string
-	// EmailTemplate is the EmailTemplate invitations are sent with.
-	EmailTemplate string
+	// InvitationEmailTemplate is the EmailTemplate invitations are sent with.
+	InvitationEmailTemplate string
 	// OnboardingURL is the portal page invitations link to; the submission's
 	// name is appended.
 	OnboardingURL string

@@ -58,7 +58,7 @@ func TestSendingEmailsTheRecipientOnce(t *testing.T) {
 		t.Fatalf("expected exactly one Email, got %d", len(emails))
 	}
 	email := emails[0]
-	if email.Name != EmailName(i) || email.Spec.TemplateRef.Name != "crm.miloapis.com-onboarding-invitation" {
+	if email.Name != EmailName(i) || email.Spec.TemplateRef.Name != "emailtemplates.notification.miloapis.com-organizationonboardinginvitationemailtemplate" {
 		t.Errorf("Email = %s with template %s", email.Name, email.Spec.TemplateRef.Name)
 	}
 	if email.Spec.Recipient.EmailAddress != "jane@acme.example" {

@@ -8,6 +8,6 @@ metadata:
     crm.miloapis.com/invitation: eklow-onboarding-dinesh-1
 spec:
   templateRef:
-    name: crm.miloapis.com-onboarding-invitation
+    name: emailtemplates.notification.miloapis.com-organizationonboardinginvitationemailtemplate
   recipient:
     emailAddress: dinesh@eklow.example
