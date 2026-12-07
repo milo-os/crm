@@ -120,7 +120,7 @@ current and CRM revokes the rest.
 |---|---|---|
 | `onboardingRef`, `personRef`, `recipientEmail` | **Never** | CEL: immutable; webhook on create: both exist, the Person works for the onboarding's Company, and `recipientEmail` is the Person's email |
 | `inviterRef` | **Never**; the defaulter records it from the request | CEL: can't change or be removed; webhook on create: it is the requesting User, who exists |
-| `revoked` | Once, to `true` | CEL: can't go back to `false` |
+| `revoked` | Once, to `true`, until the customer submits | CEL: can't go back to `false`; webhook: not once the invitation's submission is submitted or the onboarding is `Completing` or `Complete` |
 | `status.redeemedUserRef` | CRM sets it once | CEL: can't change or be removed; webhook: the User exists, has `recipientEmail` as their email, and has verified it |
 
 ### OnboardingSubmission

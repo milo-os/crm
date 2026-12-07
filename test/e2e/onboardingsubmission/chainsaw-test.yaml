@@ -12,7 +12,8 @@ spec:
       Jared's invitations are redeemed once his User verifies their email.
     - Invoice details are only accepted when the onboarding bills by invoice.
     - Its references can't change; submitting needs the required details,
-      locks it for good, and CRM records it on the onboarding. Provisioning
+      locks it for good, keeps staff from revoking its invitation, and CRM
+      records it on the onboarding. Provisioning
       what it describes is tested in the provisioning suite.
 
   steps:
@@ -118,8 +119,9 @@ spec:
       description: |
         Submitting needs the organization's name and a billing contact. The
         customer saves them, then submits, and CRM records the submission on
-        the onboarding. After that nothing in the spec can change, and
-        submitted can't be set back to false.
+        the onboarding. After that nothing in the spec can change,
+        submitted can't be set back to false, and staff can't revoke the
+        invitation.
       try:
         - patch:
             file: resources/patch-submit.yaml
@@ -148,6 +150,13 @@ spec:
               - check:
                   ($error != null): true
                   (contains($error, 'the submission was submitted')): true
+        - patch:
+            file: resources/patch-revoke-invitation.yaml
+            expect:
+              - check:
+                  ($error != null): true
+                  (contains($error, 'spec.revoked')): true
+                  (contains($error, 'already submitted with this invitation')): true
         - assert:
             file: assertions/submission-submitted.yaml
       cleanup:

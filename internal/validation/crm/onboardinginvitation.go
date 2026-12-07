@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -78,12 +79,18 @@ func personKeepsInvitations(path *field.Path, person *crmv1alpha1.Person) field.
 }
 
 // ValidateOnboardingInvitationUpdate rejects changing the owner references,
-// and checks the User CRM records as the redeemer when it changes: they must
-// exist, have recipientEmail as their email, and have verified it, since only
-// they may redeem it. The schema keeps the rest of the spec from changing.
+// revoking an invitation the customer already submitted with (or whose
+// onboarding is already Completing or Complete), and checks the User CRM
+// records as the redeemer when it changes: they must exist, have
+// recipientEmail as their email, and have verified it, since only they may
+// redeem it. The schema keeps the rest of the spec from changing.
 func ValidateOnboardingInvitationUpdate(ctx context.Context, c client.Reader, oldInvitation, newInvitation *crmv1alpha1.OnboardingInvitation) field.ErrorList {
 	allErrs := validateOwnersUnchanged(oldInvitation.OwnerReferences, newInvitation.OwnerReferences)
 	status := field.NewPath("status")
+
+	if !oldInvitation.Spec.Revoked && newInvitation.Spec.Revoked {
+		allErrs = append(allErrs, canRevokeInvitation(ctx, c, field.NewPath("spec", "revoked"), newInvitation)...)
+	}
 
 	if ref := newInvitation.Status.RedeemedUserRef; ref != nil && !sameUser(ref, oldInvitation.Status.RedeemedUserRef) {
 		path := status.Child("redeemedUserRef", "name")
@@ -95,6 +102,33 @@ func ValidateOnboardingInvitationUpdate(ctx context.Context, c client.Reader, ol
 	}
 
 	return allErrs
+}
+
+// canRevokeInvitation rejects revoking an invitation after the customer has
+// already submitted with it, or once its onboarding is already Completing or
+// Complete. Revoking a redeemed invitation that hasn't been submitted yet is
+// still allowed so staff can replace the recipient while preserving the draft.
+func canRevokeInvitation(ctx context.Context, c client.Reader, path *field.Path, invitation *crmv1alpha1.OnboardingInvitation) field.ErrorList {
+	submission := &crmv1alpha1.OnboardingSubmission{}
+	err := c.Get(ctx, client.ObjectKey{Name: invitation.Name}, submission)
+	switch {
+	case err == nil && submission.Spec.Submitted:
+		return field.ErrorList{field.Invalid(path, invitation.Spec.Revoked,
+			"the customer has already submitted with this invitation")}
+	case err != nil && !apierrors.IsNotFound(err):
+		return field.ErrorList{field.InternalError(path, fmt.Errorf("reading OnboardingSubmission %q: %w", invitation.Name, err))}
+	}
+
+	onboarding := &crmv1alpha1.OrganizationOnboarding{}
+	err = c.Get(ctx, client.ObjectKey{Name: invitation.Spec.OnboardingRef.Name}, onboarding)
+	switch {
+	case err == nil && (onboarding.Status.Phase == crmv1alpha1.OnboardingPhaseCompleting || onboarding.Status.Phase == crmv1alpha1.OnboardingPhaseComplete):
+		return field.ErrorList{field.Invalid(path, invitation.Spec.Revoked,
+			fmt.Sprintf("the onboarding is %s; its invitation can't be revoked", onboarding.Status.Phase))}
+	case err != nil && !apierrors.IsNotFound(err):
+		return field.ErrorList{field.InternalError(path, fmt.Errorf("reading OrganizationOnboarding %q: %w", invitation.Spec.OnboardingRef.Name, err))}
+	}
+	return nil
 }
 
 // redeemerMatches reports a User whose email isn't the invitation's

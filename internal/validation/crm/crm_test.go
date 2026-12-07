@@ -279,6 +279,7 @@ func TestValidateOrganizationOnboardingUpdate(t *testing.T) {
 			assertErrors(t, ValidateOrganizationOnboardingUpdate(context.Background(), records(t), old, updated))
 		})
 	}
+
 }
 
 func TestValidateOnboardingInvitationCreate(t *testing.T) {
@@ -597,4 +598,70 @@ func TestValidateOnboardingInvitationUpdate(t *testing.T) {
 			assertErrors(t, ValidateOnboardingInvitationUpdate(ctx, c, tt.old, tt.updated), tt.want...)
 		})
 	}
+
+	t.Run("revoking an invitation", func(t *testing.T) {
+		revoked := func(i *crmv1alpha1.OnboardingInvitation) *crmv1alpha1.OnboardingInvitation {
+			cp := i.DeepCopy()
+			cp.Spec.Revoked = true
+			return cp
+		}
+		submission := func(name string, submitted bool) *crmv1alpha1.OnboardingSubmission {
+			return &crmv1alpha1.OnboardingSubmission{
+				ObjectMeta: metav1.ObjectMeta{Name: name},
+				Spec: crmv1alpha1.OnboardingSubmissionSpec{
+					OnboardingRef: crmv1alpha1.OrganizationOnboardingReference{Name: "acme-onboarding"},
+					InvitationRef: crmv1alpha1.OnboardingInvitationReference{Name: name},
+					Submitted:     submitted,
+				},
+			}
+		}
+
+		t.Run("allowed before submission even when redeemed", func(t *testing.T) {
+			old := with("jane-user")
+			cl := fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(
+				append(recordObjects(), submission(old.Name, false))...,
+			).Build()
+			assertErrors(t, ValidateOnboardingInvitationUpdate(ctx, cl, old, revoked(old)))
+		})
+
+		t.Run("rejected once the customer submitted with it", func(t *testing.T) {
+			old := with("jane-user")
+			cl := fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(
+				append(recordObjects(), submission(old.Name, true))...,
+			).Build()
+			assertErrors(t, ValidateOnboardingInvitationUpdate(ctx, cl, old, revoked(old)),
+				"spec.revoked: Invalid value: true: the customer has already submitted with this invitation")
+		})
+
+		for _, phase := range []crmv1alpha1.OnboardingPhase{crmv1alpha1.OnboardingPhaseCompleting, crmv1alpha1.OnboardingPhaseComplete} {
+			t.Run("rejected once the onboarding is "+string(phase), func(t *testing.T) {
+				old := with("jane-user")
+				objs := recordObjects()
+				for idx, obj := range objs {
+					if o, ok := obj.(*crmv1alpha1.OrganizationOnboarding); ok && o.Name == "acme-onboarding" {
+						cp := o.DeepCopy()
+						cp.Status.Phase = phase
+						objs[idx] = cp
+					}
+				}
+				cl := fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(objs...).Build()
+				assertErrors(t, ValidateOnboardingInvitationUpdate(ctx, cl, old, revoked(old)),
+					"spec.revoked: Invalid value: true: the onboarding is "+string(phase)+"; its invitation can't be revoked")
+			})
+		}
+
+		t.Run("already revoked is not checked again", func(t *testing.T) {
+			old := revoked(with("jane-user"))
+			cl := fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(
+				append(recordObjects(), submission(old.Name, true))...,
+			).Build()
+			assertErrors(t, ValidateOnboardingInvitationUpdate(ctx, cl, old, old.DeepCopy()))
+		})
+
+		t.Run("read failure refuses revocation", func(t *testing.T) {
+			old := with("jane-user")
+			assertErrors(t, ValidateOnboardingInvitationUpdate(ctx, failingReader(t), old, revoked(old)),
+				"Internal error: reading OnboardingSubmission")
+		})
+	})
 }
