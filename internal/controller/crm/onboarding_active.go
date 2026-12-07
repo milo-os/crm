@@ -34,7 +34,10 @@ func (r *OnboardingReconciler) reconcileActive(ctx context.Context, onboarding *
 	}
 
 	if onboarding.Spec.Cancelled {
-		return ctrl.Result{}, r.cancelOnboarding(ctx, onboarding, invitations, now)
+		cancelled, err := r.cancelOnboarding(ctx, onboarding, invitations, now)
+		if err != nil || cancelled {
+			return ctrl.Result{}, err
+		}
 	}
 
 	current, err := r.reconcileInvitations(ctx, invitations, now)
@@ -74,22 +77,37 @@ func (r *OnboardingReconciler) reconcileActive(ctx context.Context, onboarding *
 }
 
 // cancelOnboarding revokes every live invitation and moves the onboarding to
-// Cancelled, which is final.
-func (r *OnboardingReconciler) cancelOnboarding(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding, invitations []*invitationState, now time.Time) error {
+// Cancelled, which is final. It reports whether it cancelled.
+//
+// An onboarding the customer already submitted can't be cancelled: it goes on
+// to complete. The webhook refuses such a cancel, but a cancel and a submit
+// can both pass admission at the same moment, so CRM checks again here. Each
+// submission is deleted only at the version CRM read, so a submit that lands
+// meanwhile stops the delete, and the next pass finds it submitted.
+func (r *OnboardingReconciler) cancelOnboarding(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding, invitations []*invitationState, now time.Time) (bool, error) {
+	submitted, err := r.submittedInvitation(ctx, liveInvitations(invitations))
+	if err != nil {
+		return false, err
+	}
+	if submitted != nil {
+		log.FromContext(ctx).Info("the customer submitted before the onboarding was cancelled; completing it", "invitation", submitted.Name)
+		return false, nil
+	}
+
 	for _, invitation := range invitations {
 		if !isEnded(invitation) {
 			revokeInvitation(invitation, crmv1alpha1.ReasonOnboardingCancelled, "The onboarding was cancelled.", now)
 		}
 	}
 	if err := r.saveEndedInvitations(ctx, invitations); err != nil {
-		return err
+		return false, err
 	}
 
 	onboarding.Status.Phase = crmv1alpha1.OnboardingPhaseCancelled
 	onboarding.Status.CurrentInvitationRef = nil
 	onboarding.Status.ObservedGeneration = onboarding.Generation
 	log.FromContext(ctx).Info("cancelled onboarding")
-	return nil
+	return true, nil
 }
 
 // recordCurrentInvitation names the current invitation on the onboarding.

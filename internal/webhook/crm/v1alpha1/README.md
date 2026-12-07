@@ -100,7 +100,10 @@ These locks are CEL rules on the OrganizationOnboarding. Once `cancelled` is
 `true` it can't go back. The CEL lock starts at `Completing`; between the
 customer submitting and CRM moving the onboarding to `Completing`, the
 webhook refuses `cancelled: true` when the current invitation's submission is
-submitted, so cancelling never deletes what the customer submitted. On
+submitted. A cancel and a submit can still both pass admission at the same
+moment; then CRM finds the submission submitted and completes the onboarding
+instead, because a submitted onboarding can't be cancelled. Either way,
+cancelling never deletes what the customer submitted. On
 create, the webhook checks that the Company and Opportunity exist and that
 the Opportunity is with that Company.
 

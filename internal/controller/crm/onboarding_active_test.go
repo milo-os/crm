@@ -3,12 +3,16 @@
 package crm
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
 )
@@ -61,6 +65,76 @@ func TestCancellingAnOnboarding(t *testing.T) {
 	assertSubmissionGone(t, c, redeemed)
 	if getInvitation(t, c, expired.Name).Status.Phase != crmv1alpha1.InvitationPhaseExpired {
 		t.Errorf("an expired invitation should stay Expired")
+	}
+}
+
+// TestCancellingAfterTheCustomerSubmitted is a cancel CRM sees only after the
+// customer submitted, as when the two pass admission at the same moment. A
+// submitted onboarding can't be cancelled: CRM keeps the submission and
+// completes the onboarding.
+func TestCancellingAfterTheCustomerSubmitted(t *testing.T) {
+	o := onboarding("acme-onboarding", crmv1alpha1.OnboardingPhaseInProgress)
+	o.Spec.Cancelled = true
+	i := invitation("acme-onboarding-jane", o.Name, crmv1alpha1.InvitationPhaseRedeemed, time.Hour)
+	i.Status.RedeemedUserRef = &crmv1alpha1.UserReference{Name: "jane-user"}
+	s := submissionOf(i)
+	s.Spec.Submitted = true
+	r, c := reconciler(t, o, i, s, binding(i))
+
+	reconcileOnboarding(t, r, o.Name)
+
+	assertCompletingWith(t, getOnboarding(t, c, o.Name), i.Name)
+	if !getSubmission(t, c, i.Name).Spec.Submitted {
+		t.Errorf("the customer's submission was lost")
+	}
+	if phase := getInvitation(t, c, i.Name).Status.Phase; phase != crmv1alpha1.InvitationPhaseRedeemed {
+		t.Errorf("invitation phase = %q, want Redeemed", phase)
+	}
+}
+
+// TestASubmitDuringACancelIsKept is the customer's submit landing while CRM
+// cancels: after CRM checked the submission, still a draft, but before it
+// deleted it. The delete is conditional on the version CRM checked, so it is
+// refused; the next pass sees the submit and completes the onboarding.
+func TestASubmitDuringACancelIsKept(t *testing.T) {
+	ctx := context.Background()
+	o := onboarding("acme-onboarding", crmv1alpha1.OnboardingPhaseInProgress)
+	o.Spec.Cancelled = true
+	i := invitation("acme-onboarding-jane", o.Name, crmv1alpha1.InvitationPhaseRedeemed, time.Hour)
+	i.Status.RedeemedUserRef = &crmv1alpha1.UserReference{Name: "jane-user"}
+
+	submitted := false
+	r, c := reconcilerWith(t, submitJustBeforeDelete(i.Name, &submitted), o, i, submissionOf(i), binding(i))
+
+	if _, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: o.Name}}); !apierrors.IsConflict(err) {
+		t.Fatalf("first pass: err = %v, want a conflict on the changed submission", err)
+	}
+	if !submitted {
+		t.Fatal("the test's submit never happened")
+	}
+	if phase := getOnboarding(t, c, o.Name).Status.Phase; phase == crmv1alpha1.OnboardingPhaseCancelled {
+		t.Errorf("after the refused delete, the onboarding was cancelled")
+	}
+	if _, err := getBinding(c, i); err != nil {
+		t.Errorf("after the refused delete, the customer lost access: %v", err)
+	}
+
+	reconcileOnboarding(t, r, o.Name)
+
+	assertCompletingWith(t, getOnboarding(t, c, o.Name), i.Name)
+	if !getSubmission(t, c, i.Name).Spec.Submitted {
+		t.Errorf("the customer's submission was lost")
+	}
+	if phase := getInvitation(t, c, i.Name).Status.Phase; phase != crmv1alpha1.InvitationPhaseRedeemed {
+		t.Errorf("invitation phase = %q, want Redeemed", phase)
+	}
+}
+
+func assertCompletingWith(t *testing.T, o *crmv1alpha1.OrganizationOnboarding, submission string) {
+	t.Helper()
+	if o.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting ||
+		o.Status.Submission == nil || o.Status.Submission.SubmissionRef.Name != submission {
+		t.Errorf("onboarding status = %+v, want Completing with %s recorded", o.Status, submission)
 	}
 }
 

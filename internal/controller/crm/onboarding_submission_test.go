@@ -143,23 +143,7 @@ func TestASubmitDuringAReplacementIsKept(t *testing.T) {
 	replacement.Spec.PersonRef = crmv1alpha1.PersonReference{Name: "bob"}
 
 	submitted := false
-	r, c := reconcilerWith(t, interceptor.Funcs{
-		Delete: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
-			if _, ok := obj.(*crmv1alpha1.OnboardingSubmission); ok && obj.GetName() == i.Name && !submitted {
-				// The customer's submit is acknowledged just before CRM deletes.
-				submitted = true
-				draft := &crmv1alpha1.OnboardingSubmission{}
-				if err := cl.Get(ctx, types.NamespacedName{Name: i.Name}, draft); err != nil {
-					return err
-				}
-				draft.Spec.Submitted = true
-				if err := cl.Update(ctx, draft); err != nil {
-					return err
-				}
-			}
-			return cl.Delete(ctx, obj, opts...)
-		},
-	}, o, i, replacement, submissionOf(i), binding(i))
+	r, c := reconcilerWith(t, submitJustBeforeDelete(i.Name, &submitted), o, i, replacement, submissionOf(i), binding(i))
 
 	// The first pass supersedes the draft's invitation, but its delete is
 	// refused: the submission changed since CRM checked it.
@@ -189,4 +173,26 @@ func TestASubmitDuringAReplacementIsKept(t *testing.T) {
 		t.Errorf("onboarding status = %+v, want Completing with %s recorded", got.Status, i.Name)
 	}
 	assertRevoked(t, getInvitation(t, c, replacement.Name), crmv1alpha1.ReasonOnboardingSubmitted)
+}
+
+// submitJustBeforeDelete has the customer submit the named submission the
+// moment CRM first tries to delete it: after CRM checked it, still a draft,
+// but before the delete. It sets *submitted once the submit happened.
+func submitJustBeforeDelete(name string, submitted *bool) interceptor.Funcs {
+	return interceptor.Funcs{
+		Delete: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if _, ok := obj.(*crmv1alpha1.OnboardingSubmission); ok && obj.GetName() == name && !*submitted {
+				*submitted = true
+				draft := &crmv1alpha1.OnboardingSubmission{}
+				if err := cl.Get(ctx, types.NamespacedName{Name: name}, draft); err != nil {
+					return err
+				}
+				draft.Spec.Submitted = true
+				if err := cl.Update(ctx, draft); err != nil {
+					return err
+				}
+			}
+			return cl.Delete(ctx, obj, opts...)
+		},
+	}
 }
