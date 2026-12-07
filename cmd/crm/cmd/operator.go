@@ -149,7 +149,7 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				AccessNamespace:         serverConfig.Onboarding.AccessNamespace,
 				CustomerRole:            serverConfig.Onboarding.CustomerRole,
 				EmailNamespace:          serverConfig.Onboarding.EmailNamespace,
-				EmailTemplate:           serverConfig.Onboarding.EmailTemplate,
+				InvitationEmailTemplate: serverConfig.Onboarding.InvitationEmailTemplate,
 				OnboardingURL:           serverConfig.Onboarding.OnboardingURL,
 				OwnerRole:               serverConfig.Onboarding.OwnerRole,
 				OwnerRoleNamespace:      serverConfig.Onboarding.OwnerRoleNamespace,

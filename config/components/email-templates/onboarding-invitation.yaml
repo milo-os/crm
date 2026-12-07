@@ -6,7 +6,7 @@
 apiVersion: notification.miloapis.com/v1alpha1
 kind: EmailTemplate
 metadata:
-  name: crm.miloapis.com-onboarding-invitation
+  name: emailtemplates.notification.miloapis.com-organizationonboardinginvitationemailtemplate
 spec:
   subject: "Set up {{.OrganizationDisplayName}} on Datum"
   textBody: |

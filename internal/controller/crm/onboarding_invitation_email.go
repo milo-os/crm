@@ -21,7 +21,7 @@ import (
 )
 
 // The invitation email is a Milo notification Email, rendered from
-// EmailTemplate. It is named after the invitation's UID, so it is sent at
+// InvitationEmailTemplate. It is named after the invitation's UID, so it is sent at
 // most once, and CRM mirrors its Delivered condition onto the invitation.
 
 // ensureInvitationEmail creates the invitation's Email if it doesn't exist.
@@ -50,7 +50,7 @@ func (r *OnboardingReconciler) ensureInvitationEmail(ctx context.Context, onboar
 			},
 		},
 		Spec: notificationv1alpha1.EmailSpec{
-			TemplateRef: notificationv1alpha1.TemplateReference{Name: r.EmailTemplate},
+			TemplateRef: notificationv1alpha1.TemplateReference{Name: r.InvitationEmailTemplate},
 			Recipient:   notificationv1alpha1.EmailRecipient{EmailAddress: invitation.Spec.RecipientEmail},
 			Variables:   variables,
 		},

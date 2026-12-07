@@ -50,8 +50,8 @@ func TestDecodingEmptyOperatorConfigAppliesDefaults(t *testing.T) {
 	if cfg.Onboarding.CustomerRole != "crm.miloapis.com-onboarding-customer" {
 		t.Errorf("Onboarding.CustomerRole = %q", cfg.Onboarding.CustomerRole)
 	}
-	if cfg.Onboarding.EmailTemplate != "crm.miloapis.com-onboarding-invitation" {
-		t.Errorf("Onboarding.EmailTemplate = %q", cfg.Onboarding.EmailTemplate)
+	if cfg.Onboarding.InvitationEmailTemplate != "emailtemplates.notification.miloapis.com-organizationonboardinginvitationemailtemplate" {
+		t.Errorf("Onboarding.InvitationEmailTemplate = %q", cfg.Onboarding.InvitationEmailTemplate)
 	}
 	if cfg.Onboarding.OnboardingURL != "https://cloud.datum.net/onboarding" {
 		t.Errorf("Onboarding.OnboardingURL = %q", cfg.Onboarding.OnboardingURL)

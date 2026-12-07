@@ -96,7 +96,7 @@ func reconcilerWith(t *testing.T, funcs interceptor.Funcs, objs ...client.Object
 		AccessNamespace:         accessNamespace,
 		CustomerRole:            customerRole,
 		EmailNamespace:          emailNamespace,
-		EmailTemplate:           "crm.miloapis.com-onboarding-invitation",
+		InvitationEmailTemplate: "emailtemplates.notification.miloapis.com-organizationonboardinginvitationemailtemplate",
 		OnboardingURL:           "https://cloud.example/onboarding/",
 		OwnerRole:               ownerRole,
 		OwnerRoleNamespace:      ownerRoleNamespace,
