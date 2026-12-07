@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# What the manager may do in Milo, applied to the Milo control plane on the
+# deploy side with the namespace set to milo-system. The manager connects to
+# Milo with a client certificate whose common name is
+# system:control@crm.miloapis.com, so the crm-manager ClusterRole, which
+# includes the leader-election lease, is bound to that user. Not part of the
+# dev overlay, which runs the manager with a ServiceAccount
+# (components/controller_rbac).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - ../../base/rbac
+  - role_binding.yaml

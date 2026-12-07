@@ -60,6 +60,9 @@ func init() {
 // requirement, not tied to any reconciler.
 // +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=create;get;update
 
+// The manager discovers the API groups it serves and watches at startup.
+// +kubebuilder:rbac:urls=/api;/api/*;/apis;/apis/*,verbs=get
+
 func newOperatorCommand(info BuildInfo) *cobra.Command {
 	var (
 		enableLeaderElection    bool

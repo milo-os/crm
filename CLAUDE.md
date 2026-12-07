@@ -23,8 +23,8 @@ internal/webhook/       # admission webhooks, per API group
 internal/validation/    # admission validation rules, per API group
 test/e2e/               # chainsaw e2e tests, one folder per suite
 internal/config/        # operator configuration (CRMOperator)
-config/base/            # CRDs and manager
-config/components/      # namespace, RBAC, leader election, IAM, activity policies
+config/base/            # CRDs, manager, and its generated ClusterRole
+config/components/      # namespace, RBAC in the cluster and in Milo, leader election, IAM, activity policies
 config/overlays/dev/    # kind development overlay
 hack/                   # boilerplate and generation helpers
 docs/                   # enhancement and design
