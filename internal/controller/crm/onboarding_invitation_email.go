@@ -20,15 +20,13 @@ import (
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
 )
 
-// EmailName is the name of the Email that sends an invitation: one per
-// invitation, named after its UID, so it is sent at most once.
-func EmailName(invitation *crmv1alpha1.OnboardingInvitation) string {
-	return "crm-invitation-" + string(invitation.UID)
-}
+// The invitation email is a Milo notification Email, rendered from
+// EmailTemplate. It is named after the invitation's UID, so it is sent at
+// most once, and CRM mirrors its Delivered condition onto the invitation.
 
-// ensureEmail creates the invitation's Email if it doesn't exist. Creating it
-// again is AlreadyExists, so a retried send never emails twice.
-func (r *OnboardingReconciler) ensureEmail(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding, invitation *crmv1alpha1.OnboardingInvitation, expiresAt time.Time) error {
+// ensureInvitationEmail creates the invitation's Email if it doesn't exist.
+// Creating it again is AlreadyExists, so a retried send never emails twice.
+func (r *OnboardingReconciler) ensureInvitationEmail(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding, invitation *crmv1alpha1.OnboardingInvitation, expiresAt time.Time) error {
 	key := types.NamespacedName{Namespace: r.EmailNamespace, Name: EmailName(invitation)}
 	err := r.APIReader.Get(ctx, key, &notificationv1alpha1.Email{})
 	switch {
@@ -38,7 +36,7 @@ func (r *OnboardingReconciler) ensureEmail(ctx context.Context, onboarding *crmv
 		return fmt.Errorf("reading Email %s: %w", key.Name, err)
 	}
 
-	variables, err := r.emailVariables(ctx, onboarding, invitation, expiresAt)
+	variables, err := r.invitationEmailVariables(ctx, onboarding, invitation, expiresAt)
 	if err != nil {
 		return err
 	}
@@ -64,13 +62,13 @@ func (r *OnboardingReconciler) ensureEmail(ctx context.Context, onboarding *crmv
 	return nil
 }
 
-// emailVariables are the values the invitation template renders.
-func (r *OnboardingReconciler) emailVariables(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding, invitation *crmv1alpha1.OnboardingInvitation, expiresAt time.Time) ([]notificationv1alpha1.EmailVariable, error) {
+// invitationEmailVariables are the values the invitation template renders.
+func (r *OnboardingReconciler) invitationEmailVariables(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding, invitation *crmv1alpha1.OnboardingInvitation, expiresAt time.Time) ([]notificationv1alpha1.EmailVariable, error) {
 	recipient, err := r.recipientName(ctx, invitation)
 	if err != nil {
 		return nil, err
 	}
-	organization, err := r.organizationName(ctx, onboarding)
+	organization, err := r.organizationDisplayName(ctx, onboarding)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +85,8 @@ func (r *OnboardingReconciler) emailVariables(ctx context.Context, onboarding *c
 	}, nil
 }
 
-// recipientName is the invited Person's given name, or their email.
+// recipientName is the Person's given name, or the recipient email if the
+// Person has none or is gone.
 func (r *OnboardingReconciler) recipientName(ctx context.Context, invitation *crmv1alpha1.OnboardingInvitation) (string, error) {
 	person := &crmv1alpha1.Person{}
 	if err := r.APIReader.Get(ctx, types.NamespacedName{Name: invitation.Spec.PersonRef.Name}, person); err != nil {
@@ -102,9 +101,9 @@ func (r *OnboardingReconciler) recipientName(ctx context.Context, invitation *cr
 	return invitation.Spec.RecipientEmail, nil
 }
 
-// organizationName is the organization's display name as staff prepared it,
-// or the Company's.
-func (r *OnboardingReconciler) organizationName(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding) (string, error) {
+// organizationDisplayName is the organization name staff proposed, or the
+// Company's display name.
+func (r *OnboardingReconciler) organizationDisplayName(ctx context.Context, onboarding *crmv1alpha1.OrganizationOnboarding) (string, error) {
 	if details := onboarding.Spec.OrganizationDetails; details != nil && details.DisplayName != "" {
 		return details.DisplayName, nil
 	}
@@ -118,8 +117,7 @@ func (r *OnboardingReconciler) organizationName(ctx context.Context, onboarding 
 	return company.Spec.DisplayName, nil
 }
 
-// inviterName is the inviting User's name, or their email, or Datum when the
-// invitation has no recorded inviter.
+// inviterName is the staff User who sent the invitation, or "Datum".
 func (r *OnboardingReconciler) inviterName(ctx context.Context, invitation *crmv1alpha1.OnboardingInvitation) (string, error) {
 	if invitation.Spec.InviterRef == nil {
 		return "Datum", nil
@@ -131,44 +129,41 @@ func (r *OnboardingReconciler) inviterName(ctx context.Context, invitation *crmv
 		}
 		return "", fmt.Errorf("reading User %s: %w", invitation.Spec.InviterRef.Name, err)
 	}
-	if name := strings.TrimSpace(user.Spec.GivenName + " " + user.Spec.FamilyName); name != "" {
-		return name, nil
-	}
-	return user.Spec.Email, nil
+	return formatUserDisplayName(user), nil
 }
 
-// syncDelivery mirrors the Delivered condition of the current invitation's
+// syncInvitationDelivery mirrors the Delivered condition of the invitation's
 // Email onto the invitation, so staff see whether it arrived.
-func (r *OnboardingReconciler) syncDelivery(ctx context.Context, current *invitationState) error {
+func (r *OnboardingReconciler) syncInvitationDelivery(ctx context.Context, current *invitationState) error {
 	if needsSending(current) {
 		return nil
 	}
+
 	email := &notificationv1alpha1.Email{}
-	err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: r.EmailNamespace, Name: EmailName(current.OnboardingInvitation)}, email)
-	switch {
+	switch err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: r.EmailNamespace, Name: EmailName(current.OnboardingInvitation)}, email); {
 	case apierrors.IsNotFound(err):
 		return nil
 	case err != nil:
 		return fmt.Errorf("reading Email of %s: %w", current.Name, err)
 	}
-	delivered := apimeta.FindStatusCondition(email.Status.Conditions, ConditionDelivered)
-	if delivered == nil {
+
+	delivered := apimeta.FindStatusCondition(email.Status.Conditions, crmv1alpha1.ConditionDelivered)
+	if delivered == nil || sameOutcome(apimeta.FindStatusCondition(current.Status.Conditions, crmv1alpha1.ConditionDelivered), delivered) {
 		return nil
 	}
-	existing := apimeta.FindStatusCondition(current.Status.Conditions, ConditionDelivered)
-	if existing != nil && existing.Status == delivered.Status && existing.Reason == delivered.Reason && existing.Message == delivered.Message {
-		return nil
-	}
+
 	apimeta.SetStatusCondition(&current.Status.Conditions, metav1.Condition{
-		Type:               ConditionDelivered,
+		Type:               crmv1alpha1.ConditionDelivered,
 		Status:             delivered.Status,
 		ObservedGeneration: current.Generation,
 		LastTransitionTime: delivered.LastTransitionTime,
 		Reason:             delivered.Reason,
 		Message:            delivered.Message,
 	})
-	if err := r.Client.Status().Update(ctx, current.OnboardingInvitation); err != nil {
-		return fmt.Errorf("recording delivery of %s: %w", current.Name, err)
-	}
-	return nil
+	return r.saveInvitationStatus(ctx, current, "recording the delivery of")
+}
+
+// sameOutcome reports whether two conditions say the same thing.
+func sameOutcome(a, b *metav1.Condition) bool {
+	return a != nil && b != nil && a.Status == b.Status && a.Reason == b.Reason && a.Message == b.Message
 }

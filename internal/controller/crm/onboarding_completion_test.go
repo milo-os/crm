@@ -80,9 +80,9 @@ func completionEmail(t *testing.T, c client.Client, o *crmv1alpha1.OrganizationO
 
 func TestCompletingAnOnboarding(t *testing.T) {
 	o, objs := completing(iamv1alpha1.PlatformAccessStateApproved)
-	r, c := provisioner(t, interceptor.Funcs{}, objs...)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, objs...)
 
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 
 	// The submitter is made the organization's owner, as soon as it exists.
 	membership := &resourcemanagerv1alpha1.OrganizationMembership{}
@@ -97,14 +97,14 @@ func TestCompletingAnOnboarding(t *testing.T) {
 		t.Errorf("membership provenance = %v, %v", membership.Labels, membership.Annotations)
 	}
 	got := getOnboarding(t, c, o.Name)
-	assertCondition(t, got, ConditionAdministratorReady, metav1.ConditionTrue, ReasonReady)
-	assertCondition(t, got, ConditionPlatformAccessReady, metav1.ConditionTrue, ReasonApproved)
+	assertCondition(t, got, crmv1alpha1.ConditionAdministratorReady, metav1.ConditionTrue, crmv1alpha1.ReasonReady)
+	assertCondition(t, got, crmv1alpha1.ConditionPlatformAccessReady, metav1.ConditionTrue, crmv1alpha1.ReasonApproved)
 	if got.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting || got.Status.CompletionTime != nil {
 		t.Fatalf("completed before billing was ready: phase %s", got.Status.Phase)
 	}
 
 	billingIsReady(t, c, o)
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 
 	got = getOnboarding(t, c, o.Name)
 	if got.Status.Phase != crmv1alpha1.OnboardingPhaseComplete || got.Status.CompletionTime == nil || !got.Status.CompletionTime.Time.Equal(now) {
@@ -114,7 +114,7 @@ func TestCompletingAnOnboarding(t *testing.T) {
 	assertBindingGone(t, c, i)
 
 	// Once Complete, CRM emails the Opportunity owner.
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 	email := completionEmail(t, c, o)
 	if email.Spec.Recipient.UserRef.Name != salesUser || email.Spec.TemplateRef.Name != "emailtemplates.notification.miloapis.com-organizationonboardingcompletedemailtemplate" {
 		t.Errorf("email recipient = %+v, template = %s", email.Spec.Recipient, email.Spec.TemplateRef.Name)
@@ -130,16 +130,16 @@ func TestCompletingAnOnboarding(t *testing.T) {
 	if len(want) != 0 {
 		t.Errorf("missing variables %v", want)
 	}
-	assertCondition(t, getOnboarding(t, c, o.Name), ConditionOwnerNotified, metav1.ConditionUnknown, ReasonSending)
+	assertCondition(t, getOnboarding(t, c, o.Name), crmv1alpha1.ConditionOwnerNotified, metav1.ConditionUnknown, crmv1alpha1.ReasonSending)
 
 	// Delivery is mirrored, and nothing is sent again.
-	email.Status.Conditions = []metav1.Condition{{Type: ConditionDelivered, Status: metav1.ConditionTrue, Reason: "Delivered", Message: "sent", LastTransitionTime: metav1.NewTime(now)}}
+	email.Status.Conditions = []metav1.Condition{{Type: crmv1alpha1.ConditionDelivered, Status: metav1.ConditionTrue, Reason: "Delivered", Message: "sent", LastTransitionTime: metav1.NewTime(now)}}
 	if err := c.Status().Update(context.Background(), email); err != nil {
 		t.Fatal(err)
 	}
-	provision(t, r, o.Name)
-	provision(t, r, o.Name)
-	assertCondition(t, getOnboarding(t, c, o.Name), ConditionOwnerNotified, metav1.ConditionTrue, "Delivered")
+	reconcileOnboarding(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
+	assertCondition(t, getOnboarding(t, c, o.Name), crmv1alpha1.ConditionOwnerNotified, metav1.ConditionTrue, "Delivered")
 	emails := &notificationv1alpha1.EmailList{}
 	if err := c.List(context.Background(), emails); err != nil {
 		t.Fatal(err)
@@ -151,40 +151,31 @@ func TestCompletingAnOnboarding(t *testing.T) {
 
 func TestCompletionWaitsForPlatformAccess(t *testing.T) {
 	o, objs := completing("")
-	r, c := provisioner(t, interceptor.Funcs{}, objs...)
-	provision(t, r, o.Name)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, objs...)
+	reconcileOnboarding(t, r, o.Name)
 	billingIsReady(t, c, o)
 
 	// The fraud system hasn't created the submitter's PlatformAccess yet.
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 	got := getOnboarding(t, c, o.Name)
-	assertCondition(t, got, ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonWaitingForPlatformAccess)
+	assertCondition(t, got, crmv1alpha1.ConditionPlatformAccessReady, metav1.ConditionFalse, crmv1alpha1.ReasonWaitingForPlatformAccess)
 	if got.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting {
 		t.Fatalf("phase = %s without platform access, want Completing", got.Status.Phase)
 	}
 
-	// It creates it Pending; the PlatformAccessReconciler hasn't approved
-	// it yet.
+	// It creates it Pending; CRM approves it and completes the onboarding.
 	access := platformAccess(submitter, iamv1alpha1.PlatformAccessStatePending)
 	if err := c.Create(context.Background(), access); err != nil {
 		t.Fatal(err)
 	}
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 	got = getOnboarding(t, c, o.Name)
-	assertCondition(t, got, ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonWaitingForPlatformAccess)
-	if got.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting {
-		t.Fatalf("phase = %s with Pending platform access, want Completing", got.Status.Phase)
-	}
-
-	access.Spec.State = iamv1alpha1.PlatformAccessStateApproved
-	if err := c.Update(context.Background(), access); err != nil {
-		t.Fatal(err)
-	}
-	provision(t, r, o.Name)
-	got = getOnboarding(t, c, o.Name)
-	assertCondition(t, got, ConditionPlatformAccessReady, metav1.ConditionTrue, ReasonApproved)
+	assertCondition(t, got, crmv1alpha1.ConditionPlatformAccessReady, metav1.ConditionTrue, crmv1alpha1.ReasonApproved)
 	if got.Status.Phase != crmv1alpha1.OnboardingPhaseComplete {
 		t.Errorf("phase = %s, want Complete", got.Status.Phase)
+	}
+	if pa := getPlatformAccess(t, c, submitter); pa.Spec.State != iamv1alpha1.PlatformAccessStateApproved {
+		t.Errorf("PlatformAccess = %s, want Approved", pa.Spec.State)
 	}
 }
 
@@ -195,14 +186,14 @@ func TestADeniedSubmitterKeepsTheOnboardingWaiting(t *testing.T) {
 	for _, state := range []iamv1alpha1.PlatformAccessState{iamv1alpha1.PlatformAccessStateRejected, iamv1alpha1.PlatformAccessStateSuspended} {
 		t.Run(string(state), func(t *testing.T) {
 			o, objs := completing(state)
-			r, c := provisioner(t, interceptor.Funcs{}, objs...)
-			provision(t, r, o.Name)
+			r, c := reconcilerWith(t, interceptor.Funcs{}, objs...)
+			reconcileOnboarding(t, r, o.Name)
 			billingIsReady(t, c, o)
 
 			for range 3 {
-				provision(t, r, o.Name)
+				reconcileOnboarding(t, r, o.Name)
 				got := getOnboarding(t, c, o.Name)
-				assertCondition(t, got, ConditionPlatformAccessReady, metav1.ConditionFalse, ReasonPlatformAccessDenied)
+				assertCondition(t, got, crmv1alpha1.ConditionPlatformAccessReady, metav1.ConditionFalse, crmv1alpha1.ReasonPlatformAccessDenied)
 				if got.Status.Phase != crmv1alpha1.OnboardingPhaseCompleting || got.Status.CompletionTime != nil {
 					t.Fatalf("phase = %s with %s platform access, want Completing", got.Status.Phase, state)
 				}
@@ -218,7 +209,7 @@ func TestADeniedSubmitterKeepsTheOnboardingWaiting(t *testing.T) {
 			if err := c.Update(context.Background(), access); err != nil {
 				t.Fatal(err)
 			}
-			provision(t, r, o.Name)
+			reconcileOnboarding(t, r, o.Name)
 			if got := getOnboarding(t, c, o.Name); got.Status.Phase != crmv1alpha1.OnboardingPhaseComplete {
 				t.Errorf("phase = %s once approved, want Complete", got.Status.Phase)
 			}
@@ -237,9 +228,9 @@ func TestAnExistingMembershipGetsTheOwnerRole(t *testing.T) {
 			Roles:           []resourcemanagerv1alpha1.RoleReference{viewer},
 		},
 	}
-	r, c := provisioner(t, interceptor.Funcs{}, append(objs, existing)...)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, append(objs, existing)...)
 
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 
 	membership := &resourcemanagerv1alpha1.OrganizationMembership{}
 	if err := c.Get(context.Background(), membershipKey(o), membership); err != nil {
@@ -256,7 +247,7 @@ func TestAFailedEmailDoesNotReverseCompletion(t *testing.T) {
 	o.Status.CompletionTime = &metav1.Time{Time: now}
 	o.Status.OrganizationRef = &crmv1alpha1.OrganizationReference{Name: OrganizationName(o)}
 	refused := errors.New("notification service unavailable")
-	r, c := provisioner(t, interceptor.Funcs{
+	r, c := reconcilerWith(t, interceptor.Funcs{
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 			if _, ok := obj.(*notificationv1alpha1.Email); ok {
 				return refused
@@ -283,15 +274,15 @@ func TestAnUndeliveredEmailIsReported(t *testing.T) {
 	email := &notificationv1alpha1.Email{
 		ObjectMeta: metav1.ObjectMeta{Name: CompletionEmailName(o), Namespace: emailNamespace},
 		Status: notificationv1alpha1.EmailStatus{Conditions: []metav1.Condition{{
-			Type: ConditionDelivered, Status: metav1.ConditionFalse, Reason: "DeliveryFailed", Message: "bounced", LastTransitionTime: metav1.NewTime(now),
+			Type: crmv1alpha1.ConditionDelivered, Status: metav1.ConditionFalse, Reason: "DeliveryFailed", Message: "bounced", LastTransitionTime: metav1.NewTime(now),
 		}}},
 	}
-	r, c := provisioner(t, interceptor.Funcs{}, append(objs, email)...)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, append(objs, email)...)
 
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 
 	got := getOnboarding(t, c, o.Name)
-	assertCondition(t, got, ConditionOwnerNotified, metav1.ConditionFalse, "DeliveryFailed")
+	assertCondition(t, got, crmv1alpha1.ConditionOwnerNotified, metav1.ConditionFalse, "DeliveryFailed")
 	if got.Status.Phase != crmv1alpha1.OnboardingPhaseComplete {
 		t.Errorf("phase = %s, want Complete", got.Status.Phase)
 	}
@@ -308,11 +299,11 @@ func TestNoOwnerToNotify(t *testing.T) {
 			kept = append(kept, obj)
 		}
 	}
-	r, c := provisioner(t, interceptor.Funcs{}, kept...)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, kept...)
 
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 
-	assertCondition(t, getOnboarding(t, c, o.Name), ConditionOwnerNotified, metav1.ConditionFalse, ReasonOwnerNotFound)
+	assertCondition(t, getOnboarding(t, c, o.Name), crmv1alpha1.ConditionOwnerNotified, metav1.ConditionFalse, crmv1alpha1.ReasonOwnerNotFound)
 	err := c.Get(context.Background(), types.NamespacedName{Namespace: emailNamespace, Name: CompletionEmailName(o)}, &notificationv1alpha1.Email{})
 	if !apierrors.IsNotFound(err) {
 		t.Errorf("an Email was created with no owner: %v", err)

@@ -110,7 +110,7 @@ func TestDeliveryIsMirroredOntoTheInvitation(t *testing.T) {
 	email := &notificationv1alpha1.Email{
 		ObjectMeta: metav1.ObjectMeta{Name: EmailName(i), Namespace: emailNamespace},
 		Status: notificationv1alpha1.EmailStatus{Conditions: []metav1.Condition{{
-			Type: ConditionDelivered, Status: metav1.ConditionTrue, Reason: "Delivered", Message: "Delivered by the provider.",
+			Type: crmv1alpha1.ConditionDelivered, Status: metav1.ConditionTrue, Reason: "Delivered", Message: "Delivered by the provider.",
 			LastTransitionTime: metav1.NewTime(now),
 		}}},
 	}
@@ -119,7 +119,7 @@ func TestDeliveryIsMirroredOntoTheInvitation(t *testing.T) {
 	reconcileOnboarding(t, r, o.Name)
 
 	got := getInvitation(t, c, i.Name)
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, ConditionDelivered)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, crmv1alpha1.ConditionDelivered)
 	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != "Delivered" {
 		t.Errorf("Delivered condition = %+v", cond)
 	}
@@ -132,7 +132,7 @@ func TestBouncedEmailIsMirroredOntoTheInvitation(t *testing.T) {
 	email := &notificationv1alpha1.Email{
 		ObjectMeta: metav1.ObjectMeta{Name: EmailName(i), Namespace: emailNamespace},
 		Status: notificationv1alpha1.EmailStatus{Conditions: []metav1.Condition{{
-			Type: ConditionDelivered, Status: metav1.ConditionFalse, Reason: notificationv1alpha1.EmailDeliveryFailedReason,
+			Type: crmv1alpha1.ConditionDelivered, Status: metav1.ConditionFalse, Reason: notificationv1alpha1.EmailDeliveryFailedReason,
 			Message: "Updated Email status from webhook event: email.bounced", LastTransitionTime: metav1.NewTime(now),
 		}}},
 	}
@@ -141,7 +141,7 @@ func TestBouncedEmailIsMirroredOntoTheInvitation(t *testing.T) {
 	reconcileOnboarding(t, r, o.Name)
 
 	got := getInvitation(t, c, i.Name)
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, ConditionDelivered)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, crmv1alpha1.ConditionDelivered)
 	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != notificationv1alpha1.EmailDeliveryFailedReason {
 		t.Errorf("Delivered condition = %+v, want False DeliveryFailed", cond)
 	}
@@ -189,14 +189,12 @@ func TestLongNamesAreSentAndTracked(t *testing.T) {
 		Type: notificationv1alpha1.EmailDeliveredCondition, Status: metav1.ConditionTrue,
 		Reason: notificationv1alpha1.EmailDeliveredReason, Message: "Updated Email status from webhook event: email.delivered",
 	})
-	// The test client has no status subresource for Emails; a plain update
-	// writes the status.
-	if err := c.Update(ctx, &email); err != nil {
+	if err := c.Status().Update(ctx, &email); err != nil {
 		t.Fatal(err)
 	}
 	reconcileOnboarding(t, r, requests[0].Name)
 
-	cond := apimeta.FindStatusCondition(getInvitation(t, c, i.Name).Status.Conditions, ConditionDelivered)
+	cond := apimeta.FindStatusCondition(getInvitation(t, c, i.Name).Status.Conditions, crmv1alpha1.ConditionDelivered)
 	if cond == nil || cond.Status != metav1.ConditionTrue {
 		t.Errorf("Delivered condition = %+v, want True", cond)
 	}

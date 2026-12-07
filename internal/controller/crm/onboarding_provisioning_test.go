@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -16,14 +15,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	billingv1alpha1 "go.miloapis.com/billing/api/v1alpha1"
 	billingapply "go.miloapis.com/billing/applyconfiguration/api/v1alpha1"
-	iamv1alpha1 "go.miloapis.com/milo/pkg/apis/iam/v1alpha1"
-	notificationv1alpha1 "go.miloapis.com/milo/pkg/apis/notification/v1alpha1"
 	resourcemanagerv1alpha1 "go.miloapis.com/milo/pkg/apis/resourcemanager/v1alpha1"
 
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
@@ -49,45 +45,10 @@ func submitted(arrangement crmv1alpha1.PaymentArrangement) (*crmv1alpha1.Organiz
 	return o, s, company
 }
 
-func provisioner(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) (*ProvisioningReconciler, client.Client) {
-	t.Helper()
-	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithInterceptorFuncs(funcs).
-		WithObjects(objs...).
-		WithStatusSubresource(&crmv1alpha1.OrganizationOnboarding{}, &crmv1alpha1.OnboardingSubmission{},
-			&billingv1alpha1.BillingAccount{}, &billingv1alpha1.BillingArrangement{},
-			&resourcemanagerv1alpha1.OrganizationMembership{}, &notificationv1alpha1.Email{}).
-		// The indexes the PlatformAccessReconciler registers on the manager.
-		WithIndex(&iamv1alpha1.PlatformAccess{}, platformAccessUserIndex, func(obj client.Object) []string {
-			return []string{obj.(*iamv1alpha1.PlatformAccess).Spec.UserRef.Name}
-		}).
-		WithIndex(&crmv1alpha1.OnboardingInvitation{}, redeemedUserIndex, func(obj client.Object) []string {
-			if ref := obj.(*crmv1alpha1.OnboardingInvitation).Status.RedeemedUserRef; ref != nil {
-				return []string{ref.Name}
-			}
-			return nil
-		}).
-		Build()
-	return &ProvisioningReconciler{Client: c, APIReader: c,
-		OwnerRole: ownerRole, OwnerRoleNamespace: ownerRoleNamespace, AccessNamespace: accessNamespace,
-		EmailNamespace: emailNamespace, CompletionEmailTemplate: "emailtemplates.notification.miloapis.com-organizationonboardingcompletedemailtemplate",
-		StaffPortalURL: "https://staff.datum.net/",
-		now:            func() time.Time { return now }}, c
-}
-
 const (
 	ownerRole          = "owner"
 	ownerRoleNamespace = "datum-cloud"
 )
-
-func provision(t *testing.T, r *ProvisioningReconciler, name string) reconcile.Result {
-	t.Helper()
-	result, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: name}})
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	return result
-}
 
 func accountKey(o *crmv1alpha1.OrganizationOnboarding) types.NamespacedName {
 	return types.NamespacedName{Namespace: "organization-" + OrganizationName(o), Name: BillingAccountName(o)}
@@ -120,9 +81,9 @@ func assertCondition(t *testing.T, o *crmv1alpha1.OrganizationOnboarding, condit
 
 func TestProvisioningACardOnboarding(t *testing.T) {
 	o, s, company := submitted(crmv1alpha1.PaymentArrangementCard)
-	r, c := provisioner(t, interceptor.Funcs{}, o, s, company)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, o, s, company)
 
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 
 	org := &resourcemanagerv1alpha1.Organization{}
 	if err := c.Get(context.Background(), types.NamespacedName{Name: OrganizationName(o)}, org); err != nil {
@@ -151,10 +112,10 @@ func TestProvisioningACardOnboarding(t *testing.T) {
 		got.Status.BillingAccountRef == nil || got.Status.BillingAccountRef.Name != account.Name {
 		t.Errorf("status refs = %+v, %+v", got.Status.OrganizationRef, got.Status.BillingAccountRef)
 	}
-	assertCondition(t, got, ConditionOrganizationReady, metav1.ConditionTrue, ReasonReady)
-	assertCondition(t, got, ConditionBillingAccountReady, metav1.ConditionFalse, ReasonAccountProvisioning)
-	assertCondition(t, got, ConditionPaymentReady, metav1.ConditionFalse, ReasonWaitingForAccount)
-	if apimeta.FindStatusCondition(got.Status.Conditions, ConditionBillingArrangementReady) != nil {
+	assertCondition(t, got, crmv1alpha1.ConditionOrganizationReady, metav1.ConditionTrue, crmv1alpha1.ReasonReady)
+	assertCondition(t, got, crmv1alpha1.ConditionBillingAccountReady, metav1.ConditionFalse, crmv1alpha1.ReasonAccountProvisioning)
+	assertCondition(t, got, crmv1alpha1.ConditionPaymentReady, metav1.ConditionFalse, crmv1alpha1.ReasonWaitingForAccount)
+	if apimeta.FindStatusCondition(got.Status.Conditions, crmv1alpha1.ConditionBillingArrangementReady) != nil {
 		t.Error("a Card onboarding reports BillingArrangementReady")
 	}
 
@@ -163,29 +124,29 @@ func TestProvisioningACardOnboarding(t *testing.T) {
 		s.Phase = billingv1alpha1.BillingAccountPhaseReady
 		s.Conditions = []metav1.Condition{paymentReady(metav1.ConditionFalse, "NotConfigured")}
 	})
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 	got = getOnboarding(t, c, o.Name)
-	assertCondition(t, got, ConditionBillingAccountReady, metav1.ConditionTrue, ReasonReady)
-	assertCondition(t, got, ConditionPaymentReady, metav1.ConditionFalse, "NotConfigured")
+	assertCondition(t, got, crmv1alpha1.ConditionBillingAccountReady, metav1.ConditionTrue, crmv1alpha1.ReasonReady)
+	assertCondition(t, got, crmv1alpha1.ConditionPaymentReady, metav1.ConditionFalse, "NotConfigured")
 
 	// The customer's payment method becomes active.
 	billingReports(t, c, o, func(s *billingv1alpha1.BillingAccountStatus) {
 		s.Conditions = []metav1.Condition{paymentReady(metav1.ConditionTrue, "PaymentMethodReady")}
 	})
-	provision(t, r, o.Name)
-	assertCondition(t, getOnboarding(t, c, o.Name), ConditionPaymentReady, metav1.ConditionTrue, "PaymentMethodReady")
+	reconcileOnboarding(t, r, o.Name)
+	assertCondition(t, getOnboarding(t, c, o.Name), crmv1alpha1.ConditionPaymentReady, metav1.ConditionTrue, "PaymentMethodReady")
 }
 
 func TestProvisioningAnInvoiceOnboarding(t *testing.T) {
 	o, s, company := submitted(crmv1alpha1.PaymentArrangementInvoice)
-	r, c := provisioner(t, interceptor.Funcs{}, o, s, company)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, o, s, company)
 
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 	billingReports(t, c, o, func(s *billingv1alpha1.BillingAccountStatus) {
 		s.Phase = billingv1alpha1.BillingAccountPhaseReady
 		s.Conditions = []metav1.Condition{paymentReady(metav1.ConditionFalse, "ArrangementScheduled")}
 	})
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 
 	arrangement := &billingv1alpha1.BillingArrangement{}
 	key := types.NamespacedName{Namespace: accountKey(o).Namespace, Name: BillingArrangementName(o)}
@@ -197,47 +158,47 @@ func TestProvisioningAnInvoiceOnboarding(t *testing.T) {
 	}
 	got := getOnboarding(t, c, o.Name)
 	// A scheduled arrangement doesn't count.
-	assertCondition(t, got, ConditionBillingArrangementReady, metav1.ConditionFalse, ReasonArrangementNotActive)
-	assertCondition(t, got, ConditionPaymentReady, metav1.ConditionFalse, ReasonArrangementNotActive)
+	assertCondition(t, got, crmv1alpha1.ConditionBillingArrangementReady, metav1.ConditionFalse, crmv1alpha1.ReasonArrangementNotActive)
+	assertCondition(t, got, crmv1alpha1.ConditionPaymentReady, metav1.ConditionFalse, crmv1alpha1.ReasonArrangementNotActive)
 
 	// Billing puts the arrangement in effect, with no payment method.
 	billingReports(t, c, o, func(s *billingv1alpha1.BillingAccountStatus) {
 		s.PaymentArrangement = &billingv1alpha1.BillingAccountPaymentArrangement{Name: arrangement.Name, Type: billingv1alpha1.BillingArrangementTypeInvoice}
 		s.Conditions = []metav1.Condition{paymentReady(metav1.ConditionTrue, "InvoiceTerms")}
 	})
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 	got = getOnboarding(t, c, o.Name)
-	for _, condition := range []string{ConditionOrganizationReady, ConditionBillingAccountReady} {
-		assertCondition(t, got, condition, metav1.ConditionTrue, ReasonReady)
+	for _, condition := range []string{crmv1alpha1.ConditionOrganizationReady, crmv1alpha1.ConditionBillingAccountReady} {
+		assertCondition(t, got, condition, metav1.ConditionTrue, crmv1alpha1.ReasonReady)
 	}
-	assertCondition(t, got, ConditionBillingArrangementReady, metav1.ConditionTrue, ReasonArrangementActive)
-	assertCondition(t, got, ConditionPaymentReady, metav1.ConditionTrue, "InvoiceTerms")
+	assertCondition(t, got, crmv1alpha1.ConditionBillingArrangementReady, metav1.ConditionTrue, crmv1alpha1.ReasonArrangementActive)
+	assertCondition(t, got, crmv1alpha1.ConditionPaymentReady, metav1.ConditionTrue, "InvoiceTerms")
 }
 
 func TestAnInvoiceOnboardingNeedsItsOwnArrangement(t *testing.T) {
 	// A card alone makes Billing report PaymentReady, but it isn't proof
 	// invoicing was granted.
 	o, s, company := submitted(crmv1alpha1.PaymentArrangementInvoice)
-	r, c := provisioner(t, interceptor.Funcs{}, o, s, company)
-	provision(t, r, o.Name)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, o, s, company)
+	reconcileOnboarding(t, r, o.Name)
 	billingReports(t, c, o, func(s *billingv1alpha1.BillingAccountStatus) {
 		s.Phase = billingv1alpha1.BillingAccountPhaseReady
 		s.Conditions = []metav1.Condition{paymentReady(metav1.ConditionTrue, "PaymentMethodReady")}
 	})
 
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 
-	assertCondition(t, getOnboarding(t, c, o.Name), ConditionPaymentReady, metav1.ConditionFalse, ReasonArrangementNotActive)
+	assertCondition(t, getOnboarding(t, c, o.Name), crmv1alpha1.ConditionPaymentReady, metav1.ConditionFalse, crmv1alpha1.ReasonArrangementNotActive)
 }
 
 func TestProvisioningAgainCreatesNothingNew(t *testing.T) {
 	o, s, company := submitted(crmv1alpha1.PaymentArrangementInvoice)
-	r, c := provisioner(t, interceptor.Funcs{}, o, s, company)
-	provision(t, r, o.Name)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, o, s, company)
+	reconcileOnboarding(t, r, o.Name)
 	billingReports(t, c, o, func(s *billingv1alpha1.BillingAccountStatus) { s.Phase = billingv1alpha1.BillingAccountPhaseReady })
 
 	for range 3 {
-		provision(t, r, o.Name)
+		reconcileOnboarding(t, r, o.Name)
 	}
 
 	for _, list := range []client.ObjectList{&resourcemanagerv1alpha1.OrganizationList{}, &billingv1alpha1.BillingAccountList{}, &billingv1alpha1.BillingArrangementList{}} {
@@ -262,15 +223,15 @@ func TestResumingAfterARestartBetweenSteps(t *testing.T) {
 	o, s, company := submitted(crmv1alpha1.PaymentArrangementCard)
 	labels, annotations := provenance(o)
 	org := &resourcemanagerv1alpha1.Organization{ObjectMeta: metav1.ObjectMeta{Name: OrganizationName(o), Labels: labels, Annotations: annotations}}
-	r, c := provisioner(t, interceptor.Funcs{}, o, s, company, org)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, o, s, company, org)
 
-	provision(t, r, o.Name)
+	reconcileOnboarding(t, r, o.Name)
 
 	got := getOnboarding(t, c, o.Name)
 	if got.Status.OrganizationRef == nil || got.Status.OrganizationRef.Name != org.Name {
 		t.Errorf("organizationRef = %+v, want the organization created before the restart", got.Status.OrganizationRef)
 	}
-	assertCondition(t, got, ConditionOrganizationReady, metav1.ConditionTrue, ReasonReady)
+	assertCondition(t, got, crmv1alpha1.ConditionOrganizationReady, metav1.ConditionTrue, crmv1alpha1.ReasonReady)
 	if err := c.Get(context.Background(), accountKey(o), &billingv1alpha1.BillingAccount{}); err != nil {
 		t.Errorf("billing account: %v", err)
 	}
@@ -282,9 +243,9 @@ func TestAnOrganizationNotCreatedByTheOnboardingIsLeftUntouched(t *testing.T) {
 		Name:   OrganizationName(o),
 		Labels: map[string]string{onboardingUIDLabel: "another-onboarding-uid"},
 	}}
-	r, c := provisioner(t, interceptor.Funcs{}, o, s, company, taken)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, o, s, company, taken)
 
-	result := provision(t, r, o.Name)
+	result := reconcileOnboarding(t, r, o.Name)
 
 	if result.RequeueAfter != objectExistsRecheck {
 		t.Errorf("RequeueAfter = %v, want %v", result.RequeueAfter, objectExistsRecheck)
@@ -300,8 +261,8 @@ func TestAnOrganizationNotCreatedByTheOnboardingIsLeftUntouched(t *testing.T) {
 	if got.Status.OrganizationRef != nil {
 		t.Errorf("organizationRef = %+v, want none", got.Status.OrganizationRef)
 	}
-	assertCondition(t, got, ConditionOrganizationReady, metav1.ConditionFalse, ReasonObjectExists)
-	assertCondition(t, got, ConditionBillingAccountReady, metav1.ConditionFalse, ReasonWaitingForOrganization)
+	assertCondition(t, got, crmv1alpha1.ConditionOrganizationReady, metav1.ConditionFalse, crmv1alpha1.ReasonObjectExists)
+	assertCondition(t, got, crmv1alpha1.ConditionBillingAccountReady, metav1.ConditionFalse, crmv1alpha1.ReasonWaitingForOrganization)
 	if err := c.Get(context.Background(), accountKey(o), &billingv1alpha1.BillingAccount{}); !apierrors.IsNotFound(err) {
 		t.Errorf("billing account created for an organization CRM didn't provision: %v", err)
 	}
@@ -315,9 +276,9 @@ func TestProvisioningOnlyWhileCompleting(t *testing.T) {
 		t.Run(string(phase), func(t *testing.T) {
 			o, s, company := submitted(crmv1alpha1.PaymentArrangementCard)
 			o.Status.Phase = phase
-			r, c := provisioner(t, interceptor.Funcs{}, o, s, company)
+			r, c := reconcilerWith(t, interceptor.Funcs{}, o, s, company)
 
-			provision(t, r, o.Name)
+			reconcileOnboarding(t, r, o.Name)
 
 			if err := c.Get(context.Background(), types.NamespacedName{Name: OrganizationName(o)}, &resourcemanagerv1alpha1.Organization{}); !apierrors.IsNotFound(err) {
 				t.Errorf("organization provisioned in phase %s: %v", phase, err)
@@ -332,8 +293,8 @@ func TestProvisioningOnlyWhileCompleting(t *testing.T) {
 func TestInvoiceWithoutAuthorizationIsNeverGranted(t *testing.T) {
 	o, s, company := submitted(crmv1alpha1.PaymentArrangementInvoice)
 	s.Status.Terms.InvoiceAuthorization = nil
-	r, c := provisioner(t, interceptor.Funcs{}, o, s, company)
-	provision(t, r, o.Name)
+	r, c := reconcilerWith(t, interceptor.Funcs{}, o, s, company)
+	reconcileOnboarding(t, r, o.Name)
 	billingReports(t, c, o, func(s *billingv1alpha1.BillingAccountStatus) { s.Phase = billingv1alpha1.BillingAccountPhaseReady })
 
 	_, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: o.Name}})
@@ -345,8 +306,8 @@ func TestInvoiceWithoutAuthorizationIsNeverGranted(t *testing.T) {
 		t.Errorf("arrangement created without authorization: %v", err)
 	}
 	got := getOnboarding(t, c, o.Name)
-	assertCondition(t, got, ConditionBillingArrangementReady, metav1.ConditionFalse, ReasonInvoiceNotAuthorized)
-	assertCondition(t, got, ConditionPaymentReady, metav1.ConditionFalse, ReasonArrangementNotActive)
+	assertCondition(t, got, crmv1alpha1.ConditionBillingArrangementReady, metav1.ConditionFalse, crmv1alpha1.ReasonInvoiceNotAuthorized)
+	assertCondition(t, got, crmv1alpha1.ConditionPaymentReady, metav1.ConditionFalse, crmv1alpha1.ReasonArrangementNotActive)
 }
 
 func TestARefusedWriteIsReported(t *testing.T) {
@@ -360,7 +321,7 @@ func TestARefusedWriteIsReported(t *testing.T) {
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			o, s, company := submitted(crmv1alpha1.PaymentArrangementCard)
-			r, c := provisioner(t, interceptor.Funcs{
+			r, c := reconcilerWith(t, interceptor.Funcs{
 				Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
 					if _, ok := obj.(*billingapply.BillingAccountApplyConfiguration); ok {
 						return tc.err
@@ -375,8 +336,8 @@ func TestARefusedWriteIsReported(t *testing.T) {
 				t.Errorf("err = %v, want an error retried with backoff", err)
 			}
 			got := getOnboarding(t, c, o.Name)
-			assertCondition(t, got, ConditionOrganizationReady, metav1.ConditionTrue, ReasonReady)
-			assertCondition(t, got, ConditionBillingAccountReady, metav1.ConditionFalse, ReasonApplyFailed)
+			assertCondition(t, got, crmv1alpha1.ConditionOrganizationReady, metav1.ConditionTrue, crmv1alpha1.ReasonReady)
+			assertCondition(t, got, crmv1alpha1.ConditionBillingAccountReady, metav1.ConditionFalse, crmv1alpha1.ReasonApplyFailed)
 			if got.Status.BillingAccountRef != nil {
 				t.Errorf("billingAccountRef = %+v, want none", got.Status.BillingAccountRef)
 			}

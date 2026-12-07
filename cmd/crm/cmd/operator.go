@@ -142,40 +142,21 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				return fmt.Errorf("creating example Resource controller: %w", err)
 			}
 
-			onboardings := &crmcontroller.OnboardingReconciler{
-				Client:          mgr.GetClient(),
-				APIReader:       mgr.GetAPIReader(),
-				InvitationTTL:   serverConfig.Onboarding.InvitationTTL.Duration,
-				AccessNamespace: serverConfig.Onboarding.AccessNamespace,
-				CustomerRole:    serverConfig.Onboarding.CustomerRole,
-				EmailNamespace:  serverConfig.Onboarding.EmailNamespace,
-				EmailTemplate:   serverConfig.Onboarding.EmailTemplate,
-				OnboardingURL:   serverConfig.Onboarding.OnboardingURL,
-			}
-			if err = onboardings.SetupWithManager(mgr); err != nil {
-				return fmt.Errorf("creating onboarding controller: %w", err)
-			}
-			if err = (&crmcontroller.RedemptionReconciler{OnboardingReconciler: onboardings}).SetupWithManager(mgr); err != nil {
-				return fmt.Errorf("creating redemption controller: %w", err)
-			}
-
-			if err = (&crmcontroller.PlatformAccessReconciler{
-				Client: mgr.GetClient(),
-			}).SetupWithManager(mgr); err != nil {
-				return fmt.Errorf("creating platform access controller: %w", err)
-			}
-
-			if err = (&crmcontroller.ProvisioningReconciler{
+			if err = (&crmcontroller.OnboardingReconciler{
 				Client:                  mgr.GetClient(),
 				APIReader:               mgr.GetAPIReader(),
+				InvitationTTL:           serverConfig.Onboarding.InvitationTTL.Duration,
+				AccessNamespace:         serverConfig.Onboarding.AccessNamespace,
+				CustomerRole:            serverConfig.Onboarding.CustomerRole,
+				EmailNamespace:          serverConfig.Onboarding.EmailNamespace,
+				EmailTemplate:           serverConfig.Onboarding.EmailTemplate,
+				OnboardingURL:           serverConfig.Onboarding.OnboardingURL,
 				OwnerRole:               serverConfig.Onboarding.OwnerRole,
 				OwnerRoleNamespace:      serverConfig.Onboarding.OwnerRoleNamespace,
-				AccessNamespace:         serverConfig.Onboarding.AccessNamespace,
-				EmailNamespace:          serverConfig.Onboarding.EmailNamespace,
 				CompletionEmailTemplate: serverConfig.Onboarding.CompletionEmailTemplate,
 				StaffPortalURL:          serverConfig.Onboarding.StaffPortalURL,
 			}).SetupWithManager(mgr); err != nil {
-				return fmt.Errorf("creating provisioning controller: %w", err)
+				return fmt.Errorf("creating onboarding controller: %w", err)
 			}
 
 			if err = (&crmcontroller.PersonReconciler{

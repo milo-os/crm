@@ -16,9 +16,6 @@ import (
 	crmv1alpha1 "go.miloapis.com/crm/api/crm/v1alpha1"
 )
 
-// personRefField is the selectable field that lists a Person's invitations.
-const personRefField = "spec.personRef.name"
-
 // PersonReconciler deletes a deleted Person's invitations. An invitation is
 // owned by its onboarding, not its Person, because the garbage collector only
 // deletes a record once all its owners are gone; so CRM deletes them itself,
