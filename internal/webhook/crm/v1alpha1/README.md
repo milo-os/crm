@@ -94,11 +94,15 @@ recorded before the request:
 |---|---|---|---|
 | `companyRef`, `opportunityRef` | Never | Never | Never |
 | `organizationDetails`, `billing` | Yes | **No**: the customer corrects them in their submission | No |
-| `cancelled` | Yes | Yes | No |
+| `cancelled` | Yes | Yes, until the customer submits | No |
 
 These locks are CEL rules on the OrganizationOnboarding. Once `cancelled` is
-`true` it can't go back. On create, the webhook checks that the Company and
-Opportunity exist and that the Opportunity is with that Company.
+`true` it can't go back. The CEL lock starts at `Completing`; between the
+customer submitting and CRM moving the onboarding to `Completing`, the
+webhook refuses `cancelled: true` when the current invitation's submission is
+submitted, so cancelling never deletes what the customer submitted. On
+create, the webhook checks that the Company and Opportunity exist and that
+the Opportunity is with that Company.
 
 Status is written only by CRM:
 

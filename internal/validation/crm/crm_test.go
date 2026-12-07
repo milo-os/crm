@@ -280,6 +280,65 @@ func TestValidateOrganizationOnboardingUpdate(t *testing.T) {
 		})
 	}
 
+	t.Run("cancelling", func(t *testing.T) {
+		ctx := context.Background()
+		const current = "acme-onboarding-jane"
+		inProgress := func() *crmv1alpha1.OrganizationOnboarding {
+			o := onboarding("acme-onboarding", "acme", "acme-sale", crmv1alpha1.OnboardingPhaseInProgress)
+			o.Status.CurrentInvitationRef = &crmv1alpha1.OnboardingInvitationReference{Name: current}
+			return o
+		}
+		cancelled := func(o *crmv1alpha1.OrganizationOnboarding) *crmv1alpha1.OrganizationOnboarding {
+			updated := o.DeepCopy()
+			updated.Spec.Cancelled = true
+			return updated
+		}
+		submission := func(submitted bool) *crmv1alpha1.OnboardingSubmission {
+			return &crmv1alpha1.OnboardingSubmission{
+				ObjectMeta: metav1.ObjectMeta{Name: current},
+				Spec: crmv1alpha1.OnboardingSubmissionSpec{
+					OnboardingRef: crmv1alpha1.OrganizationOnboardingReference{Name: "acme-onboarding"},
+					InvitationRef: crmv1alpha1.OnboardingInvitationReference{Name: current},
+					Submitted:     submitted,
+				},
+			}
+		}
+		withObjects := func(objs ...client.Object) client.Reader {
+			return fake.NewClientBuilder().WithScheme(scheme(t)).WithObjects(recordObjects()...).WithObjects(objs...).Build()
+		}
+
+		t.Run("allowed before anything is sent", func(t *testing.T) {
+			old := onboarding("acme-onboarding", "acme", "acme-sale", crmv1alpha1.OnboardingPhaseDraft)
+			assertErrors(t, ValidateOrganizationOnboardingUpdate(ctx, records(t), old, cancelled(old)))
+		})
+
+		t.Run("allowed while the customer is still filling in their submission", func(t *testing.T) {
+			old := inProgress()
+			assertErrors(t, ValidateOrganizationOnboardingUpdate(ctx, withObjects(submission(false)), old, cancelled(old)))
+		})
+
+		t.Run("allowed when the current invitation has no submission", func(t *testing.T) {
+			old := inProgress()
+			assertErrors(t, ValidateOrganizationOnboardingUpdate(ctx, records(t), old, cancelled(old)))
+		})
+
+		t.Run("rejected once the customer submitted", func(t *testing.T) {
+			old := inProgress()
+			assertErrors(t, ValidateOrganizationOnboardingUpdate(ctx, withObjects(submission(true)), old, cancelled(old)),
+				"spec.cancelled: Invalid value: true: the customer has already submitted the onboarding; it can't be cancelled")
+		})
+
+		t.Run("already cancelled is not checked again", func(t *testing.T) {
+			old := cancelled(inProgress())
+			assertErrors(t, ValidateOrganizationOnboardingUpdate(ctx, withObjects(submission(true)), old, old.DeepCopy()))
+		})
+
+		t.Run("read failure refuses cancelling", func(t *testing.T) {
+			old := inProgress()
+			assertErrors(t, ValidateOrganizationOnboardingUpdate(ctx, failingReader(t), old, cancelled(old)),
+				"Internal error: reading OnboardingSubmission")
+		})
+	})
 }
 
 func TestValidateOnboardingInvitationCreate(t *testing.T) {

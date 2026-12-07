@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -38,13 +39,46 @@ func ValidateOrganizationOnboardingCreate(ctx context.Context, c client.Reader, 
 	return allErrs
 }
 
-// ValidateOrganizationOnboardingUpdate keeps the owner references and checks
-// the references CRM records in status. Who can change the details is up to
-// IAM; the schema keeps the Company, the Opportunity, and, once the
-// onboarding is sent, its currency and payment arrangement.
+// ValidateOrganizationOnboardingUpdate keeps the owner references, rejects
+// cancelling an onboarding the customer already submitted, and checks the
+// references CRM records in status. Who can change the details is up to IAM;
+// the schema keeps the Company, the Opportunity, and, once the onboarding is
+// sent, its currency and payment arrangement.
 func ValidateOrganizationOnboardingUpdate(ctx context.Context, c client.Reader, oldOnboarding, newOnboarding *crmv1alpha1.OrganizationOnboarding) field.ErrorList {
 	allErrs := validateOwnersUnchanged(oldOnboarding.OwnerReferences, newOnboarding.OwnerReferences)
+
+	if !oldOnboarding.Spec.Cancelled && newOnboarding.Spec.Cancelled {
+		allErrs = append(allErrs, canCancelOnboarding(ctx, c, field.NewPath("spec", "cancelled"), oldOnboarding)...)
+	}
+
 	return append(allErrs, validateOnboardingStatus(ctx, c, &oldOnboarding.Status, newOnboarding)...)
+}
+
+// canCancelOnboarding rejects cancelling once the customer has submitted.
+// The schema already locks the spec from Completing on; this covers the
+// moment between the customer submitting and CRM moving the onboarding to
+// Completing, when cancelling would delete what they submitted.
+//
+// Only the current invitation's submission can be submitted: the customer
+// can't change any other. So the current invitation, as CRM last recorded
+// it, is the one to check.
+func canCancelOnboarding(ctx context.Context, c client.Reader, path *field.Path, onboarding *crmv1alpha1.OrganizationOnboarding) field.ErrorList {
+	ref := onboarding.Status.CurrentInvitationRef
+	if ref == nil {
+		return nil
+	}
+
+	submission := &crmv1alpha1.OnboardingSubmission{}
+	switch err := c.Get(ctx, client.ObjectKey{Name: ref.Name}, submission); {
+	case apierrors.IsNotFound(err):
+		return nil
+	case err != nil:
+		return field.ErrorList{field.InternalError(path, fmt.Errorf("reading OnboardingSubmission %q: %w", ref.Name, err))}
+	case submission.Spec.Submitted:
+		return field.ErrorList{field.Invalid(path, true,
+			"the customer has already submitted the onboarding; it can't be cancelled")}
+	}
+	return nil
 }
 
 // validateOnboardingStatus checks the status references that changed: the
