@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+# Turns OrganizationOnboarding status into metrics, for the
+# custom-resources-state-metrics exporter, which reads Milo and loads every
+# ConfigMap labeled telemetry.datumapis.com/core-resource-metrics-config=true.
+# The deploy side sets the namespace it lands in, as it does for billing's.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+namespace: milo-system
+configMapGenerator:
+  - name: crm-resource-metrics
+    files:
+      - organization_onboardings.yaml
+    options:
+      labels:
+        telemetry.datumapis.com/core-resource-metrics-config: "true"

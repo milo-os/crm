@@ -83,3 +83,25 @@ spec:
             summary: "CRM's {{ $labels.webhook }} webhook is erroring on {{ $labels.cluster }}"
             description: "{{ $value | humanizePercentage }} of requests to {{ $labels.webhook }} in {{ $labels.namespace }} on {{ $labels.cluster }} have returned server errors for 10 minutes. The webhooks fail closed, so staff writes to those records are refused."
             runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmwebhookerrors
+
+    # Reads the onboarding status metrics in config/resources-metrics, which
+    # the custom-resources-state-metrics exporter publishes from Milo. CRM
+    # waits rather than fails on a name conflict, so the reconcile-error alerts
+    # never see it.
+    - name: crm-onboarding
+      interval: 1m
+      rules:
+        - alert: CRMOnboardingNameConflict
+          expr: |
+            max by (cluster, resource_name, type) (
+              milo_crm_organization_onboardings_status_condition{reason="ObjectExists"}
+            ) == 0
+          for: 15m
+          labels:
+            severity: warning
+            service: control-plane
+            team: platform
+          annotations:
+            summary: "Onboarding {{ $labels.resource_name }} is blocked by a name conflict on {{ $labels.cluster }}"
+            description: "Onboarding {{ $labels.resource_name }} on {{ $labels.cluster }} has reported {{ $labels.type }} False with reason ObjectExists for 15 minutes: a resource with the name CRM would give it exists without this onboarding's label. CRM won't touch it, so the customer's setup stays unfinished until staff resolve it. The condition's message names the resource."
+            runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmonboardingnameconflict

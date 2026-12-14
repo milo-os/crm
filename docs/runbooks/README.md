@@ -51,3 +51,25 @@ kind of record.
 1. The alert names the webhook. Read the manager's logs for its errors.
 2. Webhooks read other records from Milo while validating, so a Milo outage or
    a missing permission shows up here too.
+
+## CRMOnboardingNameConflict
+
+An onboarding can't finish because a resource it would create already exists
+without its mark. CRM names the onboarding's Organization, BillingAccount, and
+BillingArrangement after the onboarding's UID, and treats one as its own only
+when its `crm.miloapis.com/organization-onboarding-uid` label holds that UID.
+It leaves any other untouched and checks again every 5 minutes. The customer
+sees "Finishing setup" until it's resolved.
+
+1. Read the condition the alert names, which says which resource is in the
+   way:
+   `kubectl get organizationonboarding <name> -o jsonpath='{.status.conditions[?(@.reason=="ObjectExists")].message}{"\n"}'`
+2. Compare that resource's `crm.miloapis.com/organization-onboarding-uid`
+   label with the onboarding's UID
+   (`kubectl get organizationonboarding <name> -o jsonpath='{.metadata.uid}'`).
+   Since the name comes from that UID, the resource was almost always created
+   by this onboarding and later lost or changed the label, or someone created
+   it by hand.
+3. If its `crm.miloapis.com/onboarding` annotation names this onboarding, set
+   the label back to the onboarding's UID. If it isn't this onboarding's and
+   nobody uses it, delete it. CRM continues on its next check.

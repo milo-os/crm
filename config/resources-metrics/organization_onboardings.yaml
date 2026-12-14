@@ -1,0 +1,43 @@
+kind: CustomResourceStateMetrics
+spec:
+  resources:
+    - groupVersionKind:
+        group: "crm.miloapis.com"
+        kind: "OrganizationOnboarding"
+        version: "v1alpha1"
+      labelsFromPath:
+        name: [metadata, name]
+      metricNamePrefix: milo_crm_organization_onboardings
+      metrics:
+        - name: "info"
+          each:
+            type: Info
+            info:
+              labelsFromPath:
+                company_ref_name: ["spec", "companyRef", "name"]
+                phase: ["status", "phase"]
+                uid: [metadata, uid]
+        - name: "created_timestamp"
+          each:
+            type: Gauge
+            gauge:
+              path: [metadata, creationTimestamp]
+        - name: "status_condition"
+          each:
+            type: Gauge
+            gauge:
+              path: [status, conditions]
+              labelsFromPath:
+                type: ["type"]
+                reason: ["reason"]
+              valueFrom: ["status"]
+        - name: "status_condition_last_transition_time"
+          each:
+            type: Gauge
+            gauge:
+              path: [status, conditions]
+              labelsFromPath:
+                type: ["type"]
+                reason: ["reason"]
+                status: ["status"]
+              valueFrom: ["lastTransitionTime"]
