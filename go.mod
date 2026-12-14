@@ -8,7 +8,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	go.miloapis.com/billing v0.14.0
 	go.miloapis.com/instrumentation v0.6.0
-	go.miloapis.com/milo v0.39.0
+	go.miloapis.com/milo v0.42.0
 	gomodules.xyz/jsonpatch/v2 v2.5.0
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
@@ -78,7 +78,7 @@ require (
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f // indirect
+	golang.org/x/exp v0.0.0-20260718201538-764159d718ef // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
