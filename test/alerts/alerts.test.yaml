@@ -1,0 +1,149 @@
+rule_files:
+  - crm.rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # ---------------------------------------------------------------------------
+  # CRMManagerDown
+  # ---------------------------------------------------------------------------
+  - name: Manager down fires after 5m with no available replica, not while one is available
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{cluster="prod",namespace="crm-system",deployment="crm-manager"}'
+        values: '0x15'
+      - series: 'kube_deployment_status_replicas_available{cluster="staging",namespace="crm-system",deployment="crm-manager"}'
+        values: '1x15'
+      - series: 'kube_deployment_status_replicas_available{cluster="prod",namespace="billing-system",deployment="billing-controller-manager"}'
+        values: '0x15'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CRMManagerDown",alertstate="firing"}
+        eval_time: 4m
+        exp_samples: []
+      - expr: ALERTS{alertname="CRMManagerDown",alertstate="firing"}
+        eval_time: 6m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMManagerDown",alertstate="firing",cluster="prod",namespace="crm-system",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+
+  # ---------------------------------------------------------------------------
+  # CRMReconcileErrorsHigh
+  # ---------------------------------------------------------------------------
+  # rate() needs two samples, so the expression is first true at 1m, and the
+  # 15m `for` makes the alert fire at 16m.
+  - name: Reconcile errors high fires after 15m above 10%, only for CRM controllers over the threshold
+    interval: 1m
+    input_series:
+      # provisioning: 3 of 10 reconciles fail, 30%.
+      - series: 'controller_runtime_reconcile_errors_total{cluster="prod",namespace="crm-system",controller="provisioning"}'
+        values: '0+3x30'
+      - series: 'controller_runtime_reconcile_total{cluster="prod",namespace="crm-system",controller="provisioning",result="success"}'
+        values: '0+7x30'
+      - series: 'controller_runtime_reconcile_total{cluster="prod",namespace="crm-system",controller="provisioning",result="error"}'
+        values: '0+3x30'
+      # person: 1 of 20 reconciles fails, 5%.
+      - series: 'controller_runtime_reconcile_errors_total{cluster="prod",namespace="crm-system",controller="person"}'
+        values: '0+1x30'
+      - series: 'controller_runtime_reconcile_total{cluster="prod",namespace="crm-system",controller="person",result="success"}'
+        values: '0+19x30'
+      - series: 'controller_runtime_reconcile_total{cluster="prod",namespace="crm-system",controller="person",result="error"}'
+        values: '0+1x30'
+      # Another service's controller at 30% is not CRM's.
+      - series: 'controller_runtime_reconcile_errors_total{cluster="prod",namespace="billing-system",controller="billing-pricelist"}'
+        values: '0+3x30'
+      - series: 'controller_runtime_reconcile_total{cluster="prod",namespace="billing-system",controller="billing-pricelist",result="error"}'
+        values: '0+3x30'
+      - series: 'controller_runtime_reconcile_total{cluster="prod",namespace="billing-system",controller="billing-pricelist",result="success"}'
+        values: '0+7x30'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CRMReconcileErrorsHigh",alertstate="firing"}
+        eval_time: 15m
+        exp_samples: []
+      - expr: ALERTS{alertname="CRMReconcileErrorsHigh",alertstate="firing"}
+        eval_time: 17m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMReconcileErrorsHigh",alertstate="firing",cluster="prod",namespace="crm-system",controller="provisioning",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+
+  # ---------------------------------------------------------------------------
+  # CRMReconcileFailing
+  # ---------------------------------------------------------------------------
+  # One onboarding keeps failing, and it is the only one reconciling. Its
+  # retries back off to about one every 17m: the error counter steps at 16m,
+  # 33m and 50m. Every 20m window from 16m on holds a step, so the alert fires
+  # 30m later, at 46m. CRMReconcileErrorsHigh never does: most 5m windows hold
+  # no reconcile at all, and 0/0 is no result.
+  - name: Reconcile failing fires for one record that keeps failing, which reconcile errors high misses
+    interval: 1m
+    input_series:
+      - series: 'controller_runtime_reconcile_errors_total{cluster="prod",namespace="crm-system",controller="provisioning"}'
+        values: '0x15 1x16 2x16 3x16'
+      - series: 'controller_runtime_reconcile_total{cluster="prod",namespace="crm-system",controller="provisioning",result="error"}'
+        values: '0x15 1x16 2x16 3x16'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CRMReconcileFailing",alertstate="firing"}
+        eval_time: 45m
+        exp_samples: []
+      - expr: ALERTS{alertname="CRMReconcileFailing",alertstate="firing"}
+        eval_time: 47m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMReconcileFailing",alertstate="firing",cluster="prod",namespace="crm-system",controller="provisioning",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+      - expr: ALERTS{alertname="CRMReconcileErrorsHigh"}
+        eval_time: 47m
+        exp_samples: []
+
+  # A failure at 5m that the next retry fixes leaves the expression true only
+  # while a 20m window still holds it, short of the 30m `for`.
+  - name: Reconcile failing stays quiet for a failure that recovers on retry, and for other services
+    interval: 1m
+    input_series:
+      - series: 'controller_runtime_reconcile_errors_total{cluster="prod",namespace="crm-system",controller="redemption"}'
+        values: '0x4 1x55'
+      - series: 'controller_runtime_reconcile_errors_total{cluster="prod",namespace="billing-system",controller="billing-pricelist"}'
+        values: '0+1x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CRMReconcileFailing"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMReconcileFailing",alertstate="pending",cluster="prod",namespace="crm-system",controller="redemption",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+      - expr: ALERTS{alertname="CRMReconcileFailing"}
+        eval_time: 40m
+        exp_samples: []
+      - expr: ALERTS{alertname="CRMReconcileFailing"}
+        eval_time: 60m
+        exp_samples: []
+
+  # ---------------------------------------------------------------------------
+  # CRMWebhookErrors
+  # ---------------------------------------------------------------------------
+  # The expression is first true at 1m, and the 10m `for` makes the alert fire
+  # at 11m.
+  - name: Webhook errors fires after 10m above 5% server errors, only for the failing webhook
+    interval: 1m
+    input_series:
+      # 1 of 10 requests fails, 10%.
+      - series: 'controller_runtime_webhook_requests_total{cluster="prod",namespace="crm-system",webhook="/validate-crm-miloapis-com-v1alpha1-person",code="500"}'
+        values: '0+1x20'
+      - series: 'controller_runtime_webhook_requests_total{cluster="prod",namespace="crm-system",webhook="/validate-crm-miloapis-com-v1alpha1-person",code="200"}'
+        values: '0+9x20'
+      # 1 of 50 requests fails, 2%.
+      - series: 'controller_runtime_webhook_requests_total{cluster="prod",namespace="crm-system",webhook="/validate-crm-miloapis-com-v1alpha1-company",code="500"}'
+        values: '0+1x20'
+      - series: 'controller_runtime_webhook_requests_total{cluster="prod",namespace="crm-system",webhook="/validate-crm-miloapis-com-v1alpha1-company",code="200"}'
+        values: '0+49x20'
+      # Refusals are 4xx answers, not server errors.
+      - series: 'controller_runtime_webhook_requests_total{cluster="prod",namespace="crm-system",webhook="/validate-crm-miloapis-com-v1alpha1-opportunity",code="422"}'
+        values: '0+5x20'
+      - series: 'controller_runtime_webhook_requests_total{cluster="prod",namespace="crm-system",webhook="/validate-crm-miloapis-com-v1alpha1-opportunity",code="200"}'
+        values: '0+5x20'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CRMWebhookErrors",alertstate="firing"}
+        eval_time: 10m
+        exp_samples: []
+      - expr: ALERTS{alertname="CRMWebhookErrors",alertstate="firing"}
+        eval_time: 12m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMWebhookErrors",alertstate="firing",cluster="prod",namespace="crm-system",webhook="/validate-crm-miloapis-com-v1alpha1-person",severity="warning",service="control-plane",team="platform"}'
+            value: 1

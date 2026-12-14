@@ -98,6 +98,12 @@ tasks:
       - go test -timeout 5m ./... -count=1
     silent: false
 
+  test:alerts:
+    desc: Check the alert rules and run their promtool unit tests in test/alerts
+    cmds:
+      - ./test/alerts/test-alerts.sh
+    silent: false
+
   lint:
     desc: Run golangci-lint
     cmds:
