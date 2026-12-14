@@ -147,3 +147,37 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="CRMWebhookErrors",alertstate="firing",cluster="prod",namespace="crm-system",webhook="/validate-crm-miloapis-com-v1alpha1-person",severity="warning",service="control-plane",team="platform"}'
             value: 1
+
+  # ---------------------------------------------------------------------------
+  # CRMOnboardingNameConflict
+  # ---------------------------------------------------------------------------
+  # The exporter publishes a False condition as 0 and a True one as 1.
+  - name: Name conflict fires after 15m of ObjectExists, not for one resolved sooner or for other reasons
+    interval: 1m
+    input_series:
+      # onb-blocked: its organization's name is taken for the whole test.
+      - series: 'milo_crm_organization_onboardings_status_condition{cluster="prod",resource_name="onb-blocked",type="OrganizationReady",reason="ObjectExists"}'
+        values: '0x30'
+      # onb-resolved: staff fix the conflict after 10m, and the condition
+      # moves to Ready.
+      - series: 'milo_crm_organization_onboardings_status_condition{cluster="prod",resource_name="onb-resolved",type="BillingAccountReady",reason="ObjectExists"}'
+        values: '0x10 stale'
+      - series: 'milo_crm_organization_onboardings_status_condition{cluster="prod",resource_name="onb-resolved",type="BillingAccountReady",reason="Ready"}'
+        values: '_x10 1x20'
+      # onb-waiting: waiting on the customer's card is not a conflict.
+      - series: 'milo_crm_organization_onboardings_status_condition{cluster="prod",resource_name="onb-waiting",type="PaymentReady",reason="WaitingForBilling"}'
+        values: '0x30'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing"}
+        eval_time: 14m
+        exp_samples: []
+      - expr: ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing"}
+        eval_time: 16m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing",cluster="prod",resource_name="onb-blocked",type="OrganizationReady",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+      - expr: ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing",cluster="prod",resource_name="onb-blocked",type="OrganizationReady",severity="warning",service="control-plane",team="platform"}'
+            value: 1
