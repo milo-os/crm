@@ -83,3 +83,53 @@ spec:
             summary: "CRM's {{ $labels.webhook }} webhook is erroring on {{ $labels.cluster }}"
             description: "{{ $value | humanizePercentage }} of requests to {{ $labels.webhook }} in {{ $labels.namespace }} on {{ $labels.cluster }} have returned server errors for 10 minutes. The webhooks fail closed, so staff writes to those records are refused."
             runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmwebhookerrors
+
+    # Reads the onboarding status metrics in config/resources-metrics, which
+    # the custom-resources-state-metrics exporter publishes from Milo. CRM
+    # waits rather than fails on a name conflict, so the reconcile-error alerts
+    # never see it.
+    - name: crm-onboarding
+      interval: 1m
+      rules:
+        - alert: CRMOnboardingNameConflict
+          expr: |
+            max by (cluster, resource_name, type) (
+              milo_crm_organization_onboardings_status_condition{reason="ObjectExists"}
+            ) == 0
+          for: 15m
+          labels:
+            severity: warning
+            service: control-plane
+            team: platform
+          annotations:
+            summary: "Onboarding {{ $labels.resource_name }} is blocked by a name conflict on {{ $labels.cluster }}"
+            description: "Onboarding {{ $labels.resource_name }} on {{ $labels.cluster }} has reported {{ $labels.type }} False with reason ObjectExists for 15 minutes: a resource with the name CRM would give it exists without this onboarding's label. CRM won't touch it, so the customer's setup stays unfinished until staff resolve it. The condition's message names the resource."
+            runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmonboardingnameconflict
+
+        # Billing sets up an onboarding's billing account and Invoice
+        # arrangement after CRM creates them, and reports whether the account
+        # can pay. CRM waits on each without an error, so the reconcile-error
+        # alerts never see a stall. PaymentReady waiting on Billing is Unknown,
+        # which the exporter has no number for, so the rule reads the
+        # transition-time metric, which carries the status as a label. Its
+        # value is a timestamp; only the series' presence matters. Each series
+        # carries its reason, so the `for` counts from when that reason
+        # appeared.
+        - alert: CRMOnboardingWaitingOnBilling
+          expr: |
+            max by (cluster, resource_name, type, reason) (
+              milo_crm_organization_onboardings_status_condition_last_transition_time{type="BillingAccountReady", reason="Provisioning", status="False"}
+              or
+              milo_crm_organization_onboardings_status_condition_last_transition_time{type="BillingArrangementReady", reason="ArrangementNotActive", status="False"}
+              or
+              milo_crm_organization_onboardings_status_condition_last_transition_time{type="PaymentReady", reason="WaitingForBilling", status="Unknown"}
+            ) > 0
+          for: 1h
+          labels:
+            severity: warning
+            service: control-plane
+            team: platform
+          annotations:
+            summary: "Onboarding {{ $labels.resource_name }} has waited on Billing for an hour on {{ $labels.cluster }}"
+            description: "Onboarding {{ $labels.resource_name }} on {{ $labels.cluster }} has reported {{ $labels.type }} with reason {{ $labels.reason }} for an hour: CRM created what Billing needs, and Billing hasn't finished with it. The customer stays on \"Finishing setup\" until it does."
+            runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmonboardingwaitingonbilling

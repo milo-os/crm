@@ -147,3 +147,94 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="CRMWebhookErrors",alertstate="firing",cluster="prod",namespace="crm-system",webhook="/validate-crm-miloapis-com-v1alpha1-person",severity="warning",service="control-plane",team="platform"}'
             value: 1
+
+  # ---------------------------------------------------------------------------
+  # CRMOnboardingNameConflict
+  # ---------------------------------------------------------------------------
+  # The exporter publishes a False condition as 0 and a True one as 1.
+  - name: Name conflict fires after 15m of ObjectExists, not for one resolved sooner or for other reasons
+    interval: 1m
+    input_series:
+      # onb-blocked: its organization's name is taken for the whole test.
+      - series: 'milo_crm_organization_onboardings_status_condition{cluster="prod",resource_name="onb-blocked",type="OrganizationReady",reason="ObjectExists"}'
+        values: '0x30'
+      # onb-resolved: staff fix the conflict after 10m, and the condition
+      # moves to Ready.
+      - series: 'milo_crm_organization_onboardings_status_condition{cluster="prod",resource_name="onb-resolved",type="BillingAccountReady",reason="ObjectExists"}'
+        values: '0x10 stale'
+      - series: 'milo_crm_organization_onboardings_status_condition{cluster="prod",resource_name="onb-resolved",type="BillingAccountReady",reason="Ready"}'
+        values: '_x10 1x20'
+      # onb-waiting: waiting on the customer's card is not a conflict.
+      - series: 'milo_crm_organization_onboardings_status_condition{cluster="prod",resource_name="onb-waiting",type="PaymentReady",reason="WaitingForBilling"}'
+        values: '0x30'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing"}
+        eval_time: 14m
+        exp_samples: []
+      - expr: ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing"}
+        eval_time: 16m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing",cluster="prod",resource_name="onb-blocked",type="OrganizationReady",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+      - expr: ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMOnboardingNameConflict",alertstate="firing",cluster="prod",resource_name="onb-blocked",type="OrganizationReady",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+
+  # ---------------------------------------------------------------------------
+  # CRMOnboardingWaitingOnBilling
+  # ---------------------------------------------------------------------------
+  # The rule reads the transition-time metric, whose value is a timestamp, so
+  # each series holds one constant timestamp. The `for` counts from the
+  # series' first sample, so the alert fires at 60m.
+  - name: Waiting on Billing fires after 1h for each Billing wait, once per onboarding condition
+    interval: 1m
+    input_series:
+      - series: 'milo_crm_organization_onboardings_status_condition_last_transition_time{cluster="prod",resource_name="onb-account",type="BillingAccountReady",reason="Provisioning",status="False"}'
+        values: '1700000000x70'
+      - series: 'milo_crm_organization_onboardings_status_condition_last_transition_time{cluster="prod",resource_name="onb-arrangement",type="BillingArrangementReady",reason="ArrangementNotActive",status="False"}'
+        values: '1700000000x70'
+      # The same wait shows on PaymentReady, which the alert leaves out so it
+      # fires once.
+      - series: 'milo_crm_organization_onboardings_status_condition_last_transition_time{cluster="prod",resource_name="onb-arrangement",type="PaymentReady",reason="ArrangementNotActive",status="False"}'
+        values: '1700000000x70'
+      - series: 'milo_crm_organization_onboardings_status_condition_last_transition_time{cluster="prod",resource_name="onb-payment",type="PaymentReady",reason="WaitingForBilling",status="Unknown"}'
+        values: '1700000000x70'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CRMOnboardingWaitingOnBilling",alertstate="firing"}
+        eval_time: 59m
+        exp_samples: []
+      - expr: ALERTS{alertname="CRMOnboardingWaitingOnBilling",alertstate="firing"}
+        eval_time: 61m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMOnboardingWaitingOnBilling",alertstate="firing",cluster="prod",resource_name="onb-account",type="BillingAccountReady",reason="Provisioning",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+          - labels: 'ALERTS{alertname="CRMOnboardingWaitingOnBilling",alertstate="firing",cluster="prod",resource_name="onb-arrangement",type="BillingArrangementReady",reason="ArrangementNotActive",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+          - labels: 'ALERTS{alertname="CRMOnboardingWaitingOnBilling",alertstate="firing",cluster="prod",resource_name="onb-payment",type="PaymentReady",reason="WaitingForBilling",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+
+  - name: Waiting on Billing stays quiet when Billing finishes within the hour, and for waits on the customer or CRM
+    interval: 1m
+    input_series:
+      # Billing sets the account up after 20m, and the condition turns True.
+      - series: 'milo_crm_organization_onboardings_status_condition_last_transition_time{cluster="prod",resource_name="onb-fast",type="BillingAccountReady",reason="Provisioning",status="False"}'
+        values: '1700000000x20 stale'
+      - series: 'milo_crm_organization_onboardings_status_condition_last_transition_time{cluster="prod",resource_name="onb-fast",type="BillingAccountReady",reason="Ready",status="True"}'
+        values: '_x20 1700001200x50'
+      # Billing reported that the customer hasn't added a card: their move.
+      - series: 'milo_crm_organization_onboardings_status_condition_last_transition_time{cluster="prod",resource_name="onb-card",type="PaymentReady",reason="PaymentMethodRequired",status="False"}'
+        values: '1700000000x70'
+      # Waiting on the organization is CRM's own step, not Billing's.
+      - series: 'milo_crm_organization_onboardings_status_condition_last_transition_time{cluster="prod",resource_name="onb-org",type="BillingAccountReady",reason="WaitingForOrganization",status="False"}'
+        values: '1700000000x70'
+    promql_expr_test:
+      - expr: ALERTS{alertname="CRMOnboardingWaitingOnBilling"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRMOnboardingWaitingOnBilling",alertstate="pending",cluster="prod",resource_name="onb-fast",type="BillingAccountReady",reason="Provisioning",severity="warning",service="control-plane",team="platform"}'
+            value: 1
+      - expr: ALERTS{alertname="CRMOnboardingWaitingOnBilling"}
+        eval_time: 70m
+        exp_samples: []

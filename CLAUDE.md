@@ -25,6 +25,7 @@ test/alerts/            # promtool unit tests for the alert rules
 internal/config/        # operator configuration (CRMOperator)
 config/base/            # CRDs, manager, and its generated ClusterRole
 config/components/      # namespace, RBAC in the cluster and in Milo, leader election, IAM, activity policies, monitoring
+config/resources-metrics/ # status metrics for the custom-resources-state-metrics exporter
 config/overlays/dev/    # kind development overlay
 hack/                   # boilerplate and generation helpers
 docs/                   # enhancement and design
