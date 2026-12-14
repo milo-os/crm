@@ -21,6 +21,7 @@ api/crm/v1alpha1/       # CRM CRD type definitions
 internal/webhook/       # admission webhooks, per API group
 internal/validation/    # admission validation rules, per API group
 test/e2e/               # chainsaw e2e tests, one folder per suite
+test/alerts/            # promtool unit tests for the alert rules
 internal/config/        # operator configuration (CRMOperator)
 config/base/            # CRDs, manager, and its generated ClusterRole
 config/components/      # namespace, RBAC in the cluster and in Milo, leader election, IAM, activity policies, monitoring
@@ -63,6 +64,7 @@ Never return `reconcile.TerminalError`: every failure must keep retrying with ex
 export TASK_X_REMOTE_TASKFILES=1
 task generate && task manifests
 task build && task test && task lint
+task test:alerts            # after changing an alert rule
 kustomize build config/overlays/dev
 
 # End to end, against the test-infra kind cluster (the user creates it with task dev:setup)
@@ -73,5 +75,7 @@ task test:e2e -- <suite>    # a folder under test/e2e; omit to run all
 Add a chainsaw suite under `test/e2e/<suite>/` for each resource's controller and webhook behavior.
 
 ## Metrics and logs
+
+Each alert in `config/components/prometheus/vmrule.yaml` gets a test in `test/alerts/alerts.test.yaml`: when it fires, and the cases it must stay quiet for. Work out the expected firing times from the rule; never copy promtool output into an expectation. `task test:alerts` runs them, and so does CI.
 
 Create every metric and logger through `go.miloapis.com/instrumentation`, naming labels with its labels constants. The instrumentation adoption test enforces this; see https://github.com/milo-os/instrumentation/blob/main/ADOPTING.md.
