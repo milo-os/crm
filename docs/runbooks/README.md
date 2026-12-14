@@ -73,3 +73,27 @@ sees "Finishing setup" until it's resolved.
 3. If its `crm.miloapis.com/onboarding` annotation names this onboarding, set
    the label back to the onboarding's UID. If it isn't this onboarding's and
    nobody uses it, delete it. CRM continues on its next check.
+
+## CRMOnboardingWaitingOnBilling
+
+An onboarding has waited an hour for Billing. CRM created the billing account,
+and the Invoice arrangement if there is one, and is waiting for Billing to
+finish. CRM watches both, so it continues by itself once Billing does. The
+customer sees "Finishing setup" until then.
+
+The alert names the condition and reason:
+
+| Condition | Reason | Billing hasn't |
+|---|---|---|
+| `BillingAccountReady` | `Provisioning` | moved the BillingAccount to `Ready` |
+| `BillingArrangementReady` | `ArrangementNotActive` | put the Invoice BillingArrangement in effect on the account |
+| `PaymentReady` | `WaitingForBilling` | reported the account's `PaymentReady` condition at all |
+
+1. Find the billing account. Its namespace is `organization-<organization>`:
+   `kubectl get organizationonboarding <name> -o jsonpath='{.status.organizationRef.name}{" "}{.status.billingAccountRef.name}{"\n"}'`
+2. Read what Billing says about it:
+   `kubectl get billingaccount <account> -n organization-<organization> -o yaml`
+   For `ArrangementNotActive`, also read the BillingArrangement of the same
+   name in that namespace.
+3. If Billing reports an error, or nothing at all, hand it to the billing
+   team with the account's name. Nothing needs changing on the onboarding.
