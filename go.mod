@@ -10,6 +10,7 @@ require (
 	go.miloapis.com/instrumentation v0.6.0
 	go.miloapis.com/milo v0.39.0
 	gomodules.xyz/jsonpatch/v2 v2.5.0
+	gomodules.xyz/jsonpatch/v3 v3.0.1
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.4
