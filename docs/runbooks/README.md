@@ -22,12 +22,26 @@ CRM records are refused: the admission webhooks fail closed.
 A controller keeps failing to reconcile, so the records it handles aren't
 progressing.
 
-1. The alert names the controller: `organizationonboarding` or `person`.
+1. The alert names the controller: `organizationonboarding`, `person`,
+   `platformaccess`, `provisioning`, or `redemption`.
 2. Find the records that are stuck: their status conditions name the failing
    step and say why.
 3. Read the manager's logs for the same records. A `forbidden` error means the
    manager lacks a permission in Milo; its permissions ship in
    `config/components/milo_rbac`.
+
+## CRMReconcileFailing
+
+A controller has kept failing at least one reconcile for 30 minutes. Unlike
+`CRMReconcileErrorsHigh`, it fires for a single stuck record, such as one
+onboarding whose organization write keeps being refused.
+
+1. Find the failing record in the manager's logs:
+   `kubectl logs -n <namespace> deployment/crm-manager | grep 'Reconciler error' | grep <controller>`
+2. Read that record's status conditions; they name the failing step and say
+   why. For onboardings, `ApplyFailed` means CRM's write was refused and it
+   keeps retrying.
+3. Then follow step 3 of `CRMReconcileErrorsHigh` above.
 
 ## CRMWebhookErrors
 

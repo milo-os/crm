@@ -42,6 +42,31 @@ spec:
             description: "{{ $value | humanizePercentage }} of the {{ $labels.controller }} controller's reconciles in {{ $labels.namespace }} on {{ $labels.cluster }} have failed for 15 minutes. The failing records' conditions say why."
             runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmreconcileerrorshigh
 
+        # CRMReconcileErrorsHigh misses a single record that keeps failing:
+        # healthy reconciles keep the ratio under 10%, and once the record's
+        # retry backoff passes 5m, windows with no reconciles give 0/0, which
+        # restarts the `for`. Failed reconciles are returned as errors, so
+        # controller-runtime counts them in
+        # controller_runtime_reconcile_errors_total and retries each failing
+        # record with a backoff capped at 1000s. The 20m window is longer than
+        # that cap, so a record that keeps failing keeps the expression true; a
+        # one-off failure that recovers on retry holds it for at most 20m,
+        # short of the 30m `for`.
+        - alert: CRMReconcileFailing
+          expr: |
+            sum by (cluster, namespace, controller) (
+              increase(controller_runtime_reconcile_errors_total{namespace=~"crm-.*"}[20m])
+            ) > 0
+          for: 30m
+          labels:
+            severity: warning
+            service: control-plane
+            team: platform
+          annotations:
+            summary: "CRM's {{ $labels.controller }} controller has been failing reconciles for 30 minutes on {{ $labels.cluster }}"
+            description: "The {{ $labels.controller }} controller in {{ $labels.namespace }} on {{ $labels.cluster }} has kept failing to reconcile for 30 minutes, so at least one record isn't progressing. The failing records' conditions say why."
+            runbook_url: https://github.com/milo-os/crm/blob/main/docs/runbooks/README.md#crmreconcilefailing
+
         - alert: CRMWebhookErrors
           expr: |
             (
