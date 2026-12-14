@@ -19,22 +19,31 @@
   ],
   "packageRules": [
     {
-      "description": "Bump the go.miloapis.com/milo module and the Milo CRDs config/dependencies installs together, so the types CRM compiles against match the CRDs it tests against",
+      "description": "Bump the go.miloapis.com/milo module and the Milo CRDs config/dependencies installs together, so the types CRM compiles against match the CRDs it tests against. Open the pull request without dashboard approval, so CI tests CRM against each new release as soon as it ships",
       "matchPackageNames": [
         "go.miloapis.com/milo",
         "milo-os/milo"
       ],
       "groupName": "milo",
-      "groupSlug": "milo"
+      "groupSlug": "milo",
+      "dependencyDashboardApproval": false
     },
     {
-      "description": "Bump the go.miloapis.com/billing module and the Billing CRDs config/dependencies installs together, so the types CRM compiles against match the CRDs it tests against",
+      "description": "milo-os/milo has a stray v012.1 tag that Renovate reads as major version 12; skip tags with a leading zero",
+      "matchPackageNames": [
+        "milo-os/milo"
+      ],
+      "allowedVersions": "!/^v0\\d/"
+    },
+    {
+      "description": "Bump the go.miloapis.com/billing module and the Billing CRDs config/dependencies installs together, so the types CRM compiles against match the CRDs it tests against. Open the pull request without dashboard approval, so CI tests CRM against each new release as soon as it ships",
       "matchPackageNames": [
         "go.miloapis.com/billing",
         "milo-os/billing"
       ],
       "groupName": "billing",
-      "groupSlug": "billing"
+      "groupSlug": "billing",
+      "dependencyDashboardApproval": false
     }
   ]
 }
