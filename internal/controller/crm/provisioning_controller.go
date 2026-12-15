@@ -103,8 +103,21 @@ type ProvisioningReconciler struct {
 	// StaffPortalURL is the staff portal's base URL; the completion email
 	// links to the organization there.
 	StaffPortalURL string
+	// OrganizationClient builds a client for an organization's control
+	// plane. The BillingAccount and BillingArrangement are written through
+	// it, as the portals write them: Milo's quota admission charges the
+	// account to the organization the request is made in. Nil means Client,
+	// for tests.
+	OrganizationClient func(organization string) (client.Client, error)
 	// now is the clock; nil means time.Now.
 	now func() time.Time
+}
+
+func (r *ProvisioningReconciler) organizationClient(organization string) (client.Client, error) {
+	if r.OrganizationClient == nil {
+		return r.Client, nil
+	}
+	return r.OrganizationClient(organization)
 }
 
 func (r *ProvisioningReconciler) clock() time.Time {
@@ -275,7 +288,11 @@ func (r *ProvisioningReconciler) billingAccount(ctx context.Context, p *provisio
 		return nil, false, result, err
 	}
 
-	if err := r.Client.Apply(ctx, billingAccountApply(p.onboarding, organization, p.submission), client.FieldOwner(provisioningFieldManager), client.ForceOwnership); err != nil {
+	writer, err := r.organizationClient(organization)
+	if err != nil {
+		return nil, false, ctrl.Result{}, p.failed(ConditionBillingAccountReady, fmt.Sprintf("BillingAccount %s", key.Name), err)
+	}
+	if err := writer.Apply(ctx, billingAccountApply(p.onboarding, organization, p.submission), client.FieldOwner(provisioningFieldManager), client.ForceOwnership); err != nil {
 		return nil, false, ctrl.Result{}, p.failed(ConditionBillingAccountReady, fmt.Sprintf("BillingAccount %s", key.Name), err)
 	}
 	p.onboarding.Status.BillingAccountRef = &crmv1alpha1.BillingAccountReference{Name: key.Name}
@@ -309,7 +326,12 @@ func (r *ProvisioningReconciler) billingArrangement(ctx context.Context, p *prov
 	if result, ok, err := r.checkName(ctx, p, ConditionBillingArrangementReady, "BillingArrangement", key, &billingv1alpha1.BillingArrangement{}); !ok {
 		return false, false, result, err
 	}
-	if err := r.Client.Apply(ctx, billingArrangementApply(p.onboarding, p.onboarding.Status.OrganizationRef.Name, p.submission), client.FieldOwner(provisioningFieldManager), client.ForceOwnership); err != nil {
+	organization := p.onboarding.Status.OrganizationRef.Name
+	writer, err := r.organizationClient(organization)
+	if err != nil {
+		return false, false, ctrl.Result{}, p.failed(ConditionBillingArrangementReady, fmt.Sprintf("BillingArrangement %s", key.Name), err)
+	}
+	if err := writer.Apply(ctx, billingArrangementApply(p.onboarding, organization, p.submission), client.FieldOwner(provisioningFieldManager), client.ForceOwnership); err != nil {
 		return false, false, ctrl.Result{}, p.failed(ConditionBillingArrangementReady, fmt.Sprintf("BillingArrangement %s", key.Name), err)
 	}
 

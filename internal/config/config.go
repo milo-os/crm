@@ -104,6 +104,14 @@ type OnboardingConfig struct {
 	// production, https://staff.datum.net; other environments patch it, such
 	// as staging's https://staff.staging.env.datum.net.
 	StaffPortalURL string `json:"staffPortalURL"`
+
+	// WriteBillingAtPlatformRoot sends the BillingAccount and BillingArrangement
+	// writes to the platform root instead of the new organization's control
+	// plane. Milo charges a BillingAccount's quota to the organization the
+	// request is made in, so leave it false against Milo. The development
+	// overlay sets it: its kind cluster is a plain Kubernetes API server, which
+	// serves no organization control planes.
+	WriteBillingAtPlatformRoot bool `json:"writeBillingAtPlatformRoot,omitempty"`
 }
 
 // SetDefaults_OnboardingConfig sets the invitation TTL, namespaces, email
