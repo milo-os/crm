@@ -383,3 +383,80 @@ func TestARefusedWriteIsReported(t *testing.T) {
 		})
 	}
 }
+
+func TestTheBillingAccountIsWrittenInItsOrganization(t *testing.T) {
+	o, s, company := submitted(crmv1alpha1.PaymentArrangementCard)
+	r, c := provisioner(t, interceptor.Funcs{
+		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			if _, ok := obj.(*billingapply.BillingAccountApplyConfiguration); ok {
+				return errors.New("the BillingAccount was written from the platform root")
+			}
+			return c.Apply(ctx, obj, opts...)
+		},
+	}, o, s, company)
+	var organizations []string
+	r.OrganizationClient = func(organization string) (client.Client, error) {
+		organizations = append(organizations, organization)
+		// The root client refuses BillingAccounts; the organization's writes past it.
+		return c.(interface{ Unwrap() client.WithWatch }).Unwrap(), nil
+	}
+
+	provision(t, r, o.Name)
+
+	if len(organizations) != 1 || organizations[0] != OrganizationName(o) {
+		t.Errorf("organization clients = %v, want one for %s", organizations, OrganizationName(o))
+	}
+	if err := c.Get(context.Background(), accountKey(o), &billingv1alpha1.BillingAccount{}); err != nil {
+		t.Fatalf("billing account: %v", err)
+	}
+	assertCondition(t, getOnboarding(t, c, o.Name), ConditionBillingAccountReady, metav1.ConditionFalse, ReasonAccountProvisioning)
+}
+
+func TestAnOrganizationClientThatCannotBeBuiltIsReported(t *testing.T) {
+	o, s, company := submitted(crmv1alpha1.PaymentArrangementCard)
+	r, c := provisioner(t, interceptor.Funcs{}, o, s, company)
+	r.OrganizationClient = func(string) (client.Client, error) { return nil, errors.New("no client") }
+
+	_, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: o.Name}})
+
+	if err == nil || errors.Is(err, reconcile.TerminalError(nil)) {
+		t.Errorf("err = %v, want an error retried with backoff", err)
+	}
+	assertCondition(t, getOnboarding(t, c, o.Name), ConditionBillingAccountReady, metav1.ConditionFalse, ReasonApplyFailed)
+}
+
+func TestTheBillingArrangementIsWrittenInItsOrganization(t *testing.T) {
+	o, s, company := submitted(crmv1alpha1.PaymentArrangementInvoice)
+	r, c := provisioner(t, interceptor.Funcs{
+		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			switch obj.(type) {
+			case *billingapply.BillingAccountApplyConfiguration, *billingapply.BillingArrangementApplyConfiguration:
+				return errors.New("a Billing record was written from the platform root")
+			}
+			return c.Apply(ctx, obj, opts...)
+		},
+	}, o, s, company)
+	var organizations []string
+	r.OrganizationClient = func(organization string) (client.Client, error) {
+		organizations = append(organizations, organization)
+		// The root client refuses Billing records; the organization's writes past it.
+		return c.(interface{ Unwrap() client.WithWatch }).Unwrap(), nil
+	}
+	provision(t, r, o.Name)
+	billingReports(t, c, o, func(s *billingv1alpha1.BillingAccountStatus) {
+		s.Phase = billingv1alpha1.BillingAccountPhaseReady
+	})
+
+	provision(t, r, o.Name)
+
+	key := types.NamespacedName{Namespace: accountKey(o).Namespace, Name: BillingArrangementName(o)}
+	if err := c.Get(context.Background(), key, &billingv1alpha1.BillingArrangement{}); err != nil {
+		t.Fatalf("billing arrangement: %v", err)
+	}
+	for _, organization := range organizations {
+		if organization != OrganizationName(o) {
+			t.Errorf("organization clients = %v, want only %s", organizations, OrganizationName(o))
+		}
+	}
+	assertCondition(t, getOnboarding(t, c, o.Name), ConditionBillingArrangementReady, metav1.ConditionFalse, ReasonArrangementNotActive)
+}
