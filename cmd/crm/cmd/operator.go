@@ -160,6 +160,10 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				return fmt.Errorf("creating platform access controller: %w", err)
 			}
 
+			organizationClient := crmcontroller.OrganizationClients(cfg, mgr.GetHTTPClient(), mgr.GetScheme(), mgr.GetRESTMapper())
+			if serverConfig.Onboarding.WriteBillingAtPlatformRoot {
+				organizationClient = nil
+			}
 			if err = (&crmcontroller.ProvisioningReconciler{
 				Client:                  mgr.GetClient(),
 				APIReader:               mgr.GetAPIReader(),
@@ -169,7 +173,7 @@ func newOperatorCommand(info BuildInfo) *cobra.Command {
 				EmailNamespace:          serverConfig.Onboarding.EmailNamespace,
 				CompletionEmailTemplate: serverConfig.Onboarding.CompletionEmailTemplate,
 				StaffPortalURL:          serverConfig.Onboarding.StaffPortalURL,
-				OrganizationClient:      crmcontroller.OrganizationClients(cfg, mgr.GetHTTPClient(), mgr.GetScheme(), mgr.GetRESTMapper()),
+				OrganizationClient:      organizationClient,
 			}).SetupWithManager(mgr); err != nil {
 				return fmt.Errorf("creating provisioning controller: %w", err)
 			}

@@ -9,6 +9,9 @@ webhookServer: {}
 # watch one expire.
 onboarding:
   invitationTTL: 30s
+  # The kind cluster is a plain Kubernetes API server, which serves no
+  # organization control planes, so Billing records are written at the root.
+  writeBillingAtPlatformRoot: true
 # Uncomment and set kubeconfigPath to point at Milo's control plane API server
 # when running against a remote cluster.
 # kubeconfigPath: /etc/milo/kubeconfig
