@@ -9,5 +9,5 @@ kind: Kustomization
 # definition. Keep the tag equal to the go.miloapis.com/billing version in
 # go.mod; Renovate bumps both together.
 resources:
-  - https://raw.githubusercontent.com/milo-os/billing/refs/tags/v0.20.1/config/base/crd/bases/billing.miloapis.com_billingaccounts.yaml
-  - https://raw.githubusercontent.com/milo-os/billing/refs/tags/v0.20.1/config/base/crd/bases/billing.miloapis.com_billingarrangements.yaml
+  - https://raw.githubusercontent.com/milo-os/billing/refs/tags/v0.20.2/config/base/crd/bases/billing.miloapis.com_billingaccounts.yaml
+  - https://raw.githubusercontent.com/milo-os/billing/refs/tags/v0.20.2/config/base/crd/bases/billing.miloapis.com_billingarrangements.yaml
