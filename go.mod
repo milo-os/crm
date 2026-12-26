@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/spf13/cobra v1.10.2
-	go.miloapis.com/billing v0.20.1
+	go.miloapis.com/billing v0.20.2
 	go.miloapis.com/instrumentation v0.6.0
 	go.miloapis.com/milo v0.44.1
 	gomodules.xyz/jsonpatch/v2 v2.5.0
